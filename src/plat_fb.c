@@ -31,6 +31,40 @@ static int scale = 1, off_x, off_y;
 static int kbd[MAX_KBD], n_kbd;
 static volatile sig_atomic_t got_signal;
 static struct timespec next_frame;
+static uint32_t lut[65536]; /* our RGB565 -> the screen's pixel format */
+static int native565;
+static char info[80];
+
+static uint32_t field(unsigned v8, const struct fb_bitfield *f)
+{
+    if (!f->length)
+        return 0;
+    return (uint32_t)(f->length >= 8 ? v8 << (f->length - 8)
+                                     : v8 >> (8 - f->length))
+           << f->offset;
+}
+
+static void build_lut(void)
+{
+    native565 = vi.bits_per_pixel == 16 && vi.red.offset == 11 &&
+                vi.red.length == 5 && vi.green.offset == 5 &&
+                vi.green.length == 6 && vi.blue.offset == 0 &&
+                vi.blue.length == 5;
+    for (unsigned p = 0; p < 65536; p++) {
+        unsigned r = (p >> 11) & 31, g = (p >> 5) & 63, b = p & 31;
+        r = (r << 3) | (r >> 2);
+        g = (g << 2) | (g >> 4);
+        b = (b << 3) | (b >> 2);
+        lut[p] = field(r, &vi.red) | field(g, &vi.green) |
+                 field(b, &vi.blue) | field(255, &vi.transp);
+    }
+    snprintf(info, sizeof info, "%uX%u %uBPP R%u/%u G%u/%u B%u/%u A%u/%u",
+             vi.xres, vi.yres, vi.bits_per_pixel, vi.red.offset,
+             vi.red.length, vi.green.offset, vi.green.length, vi.blue.offset,
+             vi.blue.length, vi.transp.offset, vi.transp.length);
+}
+
+const char *plat_info(void) { return info; }
 
 static void on_signal(int sig)
 {
@@ -126,6 +160,7 @@ int plat_init(void)
     off_x = ((int)vi.xres - SW * scale) / 2;
     off_y = ((int)vi.yres - SH * scale) / 2;
     memset(fb_mem, 0, fb_len);
+    build_lut();
 
     find_keyboards();
     if (!n_kbd) {
@@ -175,26 +210,18 @@ void plat_present(const uint16_t *fb)
                                fi.line_length +
                            (size_t)(vi.xoffset + off_x) *
                                (vi.bits_per_pixel / 8);
-            if (vi.bits_per_pixel == 16) {
+            if (native565 && scale == 1) {
+                memcpy(row, src, SW * sizeof(uint16_t));
+            } else if (vi.bits_per_pixel == 16) {
                 uint16_t *d = (uint16_t *)row;
-                if (scale == 1) {
-                    memcpy(d, src, SW * sizeof(uint16_t));
-                } else {
-                    for (int x = 0; x < SW; x++)
-                        for (int sx = 0; sx < scale; sx++)
-                            *d++ = src[x];
-                }
+                for (int x = 0; x < SW; x++)
+                    for (int sx = 0; sx < scale; sx++)
+                        *d++ = (uint16_t)lut[src[x]];
             } else {
                 uint32_t *d = (uint32_t *)row;
-                for (int x = 0; x < SW; x++) {
-                    uint32_t p = src[x];
-                    uint32_t r = (p >> 11) << 3, g = ((p >> 5) & 63) << 2,
-                             b = (p & 31) << 3;
-                    uint32_t v = (r << vi.red.offset) | (g << vi.green.offset) |
-                                 (b << vi.blue.offset);
+                for (int x = 0; x < SW; x++)
                     for (int sx = 0; sx < scale; sx++)
-                        *d++ = v;
-                }
+                        *d++ = lut[src[x]];
             }
         }
     }

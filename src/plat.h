@@ -21,4 +21,6 @@ void plat_present(const uint16_t *fb);  /* SW x SH, RGB565 */
 int plat_poll(void);                    /* next key (ASCII or K_*), 0 if none */
 void plat_wait_frame(void);             /* sleep to hold ~30 fps */
 
+const char *plat_info(void);            /* one line about the screen */
+
 #endif

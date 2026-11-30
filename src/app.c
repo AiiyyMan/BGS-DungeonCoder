@@ -23,7 +23,7 @@
 #define COL_W 80
 #define HINT_Y 160
 
-enum { S_TITLE, S_INTRO, S_EDIT, S_RUN, S_DONE, S_HELP, S_FINISH };
+enum { S_TITLE, S_INTRO, S_EDIT, S_RUN, S_DONE, S_HELP, S_FINISH, S_TEST };
 enum { P_STAND, P_RUN, P_JUMP, P_DUCK, P_ATTACK, P_DOWN, P_CHEER };
 
 #define C_BLACK RGB(0, 0, 0)
@@ -257,6 +257,9 @@ void app_key(int k)
         return;
     }
     switch (A.state) {
+    case S_TEST:
+        A.running = 0;
+        break;
     case S_TITLE:
         if (k == K_ENTER || k == ' ')
             start_level(A.pick);
@@ -313,7 +316,17 @@ void app_update(void)
         A.msg_timer--;
 
     if (A.state == S_RUN) {
-        if (A.anim == 0) {
+        if (A.anim > 0 && A.anim < TICK_FRAMES) {
+            A.anim++; /* still showing the current move */
+        } else if (A.anim && A.world.status != ST_RUNNING) {
+            A.state = S_DONE;
+            A.done_anim = 0;
+            if (A.world.status == ST_WIN && A.level + 1 > A.unlocked &&
+                A.level + 1 < g_level_count) {
+                A.unlocked = A.level + 1;
+                save_progress();
+            }
+        } else {
             int act = runner_next(&A.runner, &A.world);
             if (act < 0) {
                 A.world.status = ST_FAIL;
@@ -324,18 +337,7 @@ void app_update(void)
                 return;
             }
             world_step(&A.world, act);
-        }
-        if (++A.anim >= TICK_FRAMES) {
-            A.anim = 0;
-            if (A.world.status != ST_RUNNING) {
-                A.state = S_DONE;
-                A.done_anim = 0;
-                if (A.world.status == ST_WIN && A.level + 1 > A.unlocked &&
-                    A.level + 1 < g_level_count) {
-                    A.unlocked = A.level + 1;
-                    save_progress();
-                }
-            }
+            A.anim = 1;
         }
     } else if (A.state == S_DONE) {
         A.done_anim++;
@@ -521,7 +523,7 @@ static void draw_scene(void)
     int ox = (SW - w->w * TILE) / 2;
     int running = A.state == S_RUN;
     int done = A.state == S_DONE;
-    double t = running ? (double)(A.anim + 1) / TICK_FRAMES : 1.0;
+    double t = running ? (double)A.anim / TICK_FRAMES : 1.0;
 
     gfx_clip(0, 0, SW, SCENE_H);
 
@@ -546,7 +548,16 @@ static void draw_scene(void)
         gfx_rect(x, FLOOR_Y + 2, 1, SCENE_H - FLOOR_Y, RGB(74, 70, 88));
 
     /* end wall behind the door */
-    gfx_rect(ox + w->w * TILE, 0, SW, FLOOR_Y, RGB(20, 21, 36));
+    {
+        int wx = ox + w->w * TILE;
+        gfx_rect(wx, 0, SW, SCENE_H, RGB(58, 56, 76));
+        gfx_rect(wx, 0, 2, SCENE_H, RGB(96, 92, 114));
+        for (int y = 8, row = 0; y < SCENE_H; y += 9, row++) {
+            gfx_rect(wx + 2, y, SW, 1, RGB(40, 39, 56));
+            for (int x = wx + ((row & 1) ? 10 : 20); x < SW; x += 20)
+                gfx_rect(x, y - 8, 1, 8, RGB(40, 39, 56));
+        }
+    }
 
     for (int i = 0; i < w->w; i++) {
         int x = ox + i * TILE;
@@ -636,7 +647,11 @@ static void draw_status(void)
         if (win)
             snprintf(buf, sizeof buf, "LEVEL CLEAR WITH %d LINES!", prog()->n);
         else
-            snprintf(buf, sizeof buf, "%s", fail_text(A.world.fail));
+            snprintf(buf, sizeof buf, "%s",
+                     A.world.fail == FAIL_ENDED &&
+                             A.world.hero == A.world.door - 1
+                         ? "SO CLOSE! WALK INTO THE DOOR."
+                         : fail_text(A.world.fail));
         gfx_text(4, STATUS_Y + 2, buf, C_WHITE, 1);
         gfx_text(SW - 4 - gfx_textw(win ? "ENTER: NEXT" : "ENTER: FIX", 1),
                  STATUS_Y + 2, win ? "ENTER: NEXT" : "ENTER: FIX", C_YELLOW, 1);
@@ -776,7 +791,7 @@ static void draw_help(void)
 {
     static const char *const edit[][2] = {
         { "ENTER", "RUN THE CODE" },  { "DEL", "ERASE A LINE" },
-        { "; .", "CURSOR UP, DOWN" }, { ", /", "CURSOR LEFT, RIGHT" },
+        { "ARROWS", "MOVE CURSOR" },   { "FN", "+ F Z X C = ARROWS" },
         { "2-9", "REPEAT COUNT" },    { "X", "END (CLOSE A BLOCK)" },
         { "ESC", "LEVEL MENU" },
     };
@@ -823,7 +838,7 @@ static void draw_title(void)
              A.pick < A.unlocked ? " >" : "  ");
     gfx_text_center(SW / 2, 120, buf, C_WHITE, 1);
     gfx_text_center(SW / 2, 140, "ENTER: PLAY", C_GREEN, 1);
-    gfx_text_center(SW / 2, 154, ", AND / PICK A LEVEL     ESC: QUIT", C_DIM, 1);
+    gfx_text_center(SW / 2, 154, "LEFT, RIGHT: PICK A LEVEL    ESC: QUIT", C_DIM, 1);
 }
 
 static void draw_intro(void)
@@ -852,9 +867,37 @@ static void draw_finish(void)
     gfx_text_center(SW / 2, 150, "PRESS ANY KEY", C_GREEN, 1);
 }
 
+/* Colour bars plus the screen format, to check the display is driven
+ * correctly (run with: cardpop --test). */
+static void draw_test(void)
+{
+    static const struct { const char *name; uint16_t c; } bars[] = {
+        { "RED", RGB(255, 0, 0) },     { "GREEN", RGB(0, 255, 0) },
+        { "BLUE", RGB(0, 0, 255) },    { "YELLOW", RGB(255, 255, 0) },
+        { "WHITE", RGB(255, 255, 255) }, { "BLACK", RGB(0, 0, 0) },
+    };
+
+    gfx_clear(C_BLACK);
+    for (int i = 0; i < 6; i++) {
+        gfx_rect(4 + i * 52, 4, 50, 60, bars[i].c);
+        gfx_text(6 + i * 52, 68, bars[i].name, C_WHITE, 1);
+    }
+    for (int i = 0; i < 32; i++) { /* dark-to-light ramps */
+        int v = i * 255 / 31;
+        gfx_rect(4 + i * 9, 82, 9, 12, RGB(v, v, v));
+        gfx_rect(4 + i * 9, 96, 9, 8, RGB(v, 0, 0));
+        gfx_rect(4 + i * 9, 106, 9, 8, RGB(0, v, 0));
+        gfx_rect(4 + i * 9, 116, 9, 8, RGB(0, 0, v));
+    }
+    gfx_text(4, 132, plat_info(), C_WHITE, 1);
+    gfx_text(4, 146, "RAMPS SHOULD GO SMOOTHLY FROM BLACK", C_DIM, 1);
+    gfx_text(4, 158, "PRESS ANY KEY TO QUIT", C_GREEN, 1);
+}
+
 void app_render(void)
 {
     switch (A.state) {
+    case S_TEST: draw_test(); break;
     case S_TITLE: draw_title(); break;
     case S_INTRO: draw_intro(); break;
     case S_HELP: draw_help(); break;
@@ -868,7 +911,7 @@ void app_render(void)
     }
 }
 
-void app_init(void)
+void app_init(int test_screen)
 {
     memset(&A, 0, sizeof A);
     A.running = 1;
@@ -876,7 +919,7 @@ void app_init(void)
     A.seed = 12345u;
     load_progress();
     A.pick = A.unlocked;
-    A.state = S_TITLE;
+    A.state = test_screen ? S_TEST : S_TITLE;
 }
 
 int app_running(void) { return A.running; }

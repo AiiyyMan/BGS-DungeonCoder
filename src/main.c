@@ -2,11 +2,13 @@
 #include "gfx.h"
 #include "plat.h"
 
-int main(void)
+#include <string.h>
+
+int main(int argc, char **argv)
 {
     if (plat_init())
         return 1;
-    app_init();
+    app_init(argc > 1 && !strcmp(argv[1], "--test"));
     while (app_running()) {
         int k;
         while ((k = plat_poll()) != 0)

@@ -70,3 +70,5 @@ void plat_present(const uint16_t *fb)
 }
 
 void plat_wait_frame(void) {}
+
+const char *plat_info(void) { return "HEADLESS, RGB565"; }

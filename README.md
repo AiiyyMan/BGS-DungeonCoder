@@ -20,8 +20,8 @@ Each command is one key press, and the whole word appears in the code:
 | `E` | `ELSE`     | The other branch of an `IF`                    |
 | `X` | `END`      | Close a block (added for you automatically)    |
 
-Other keys: `Enter` run, `Del` erase a line, `;` `.` `,` `/` (or arrows) move
-the cursor, `H` help, `Esc` back to the level menu.
+Other keys: `Enter` run, `Del` erase a line, arrows move the cursor (on the
+CardputerZero: `Fn` + `F` `Z` `X` `C`), `H` help, `Esc` back to the level menu.
 
 Fall in a pit, walk into a blade or a guard, or let the ghost catch up, and
 Pip goes back to the start so you can fix the code.
@@ -56,9 +56,8 @@ Settings (environment variables):
 - `CARDPOP_UNLOCK_ALL=1` — open every level
 - `CARDPOP_SAVE` — progress file (default `~/.cardpop_save`)
 
-> The framebuffer backend has not been run on real CardputerZero hardware
-> yet. It was written from the device's published specs; the game itself is
-> tested with the desktop and scripted builds below.
+If the colours look wrong, run `sudo ./cardpop --test`: it shows colour bars
+and the pixel format the screen reports.
 
 ## Try it on a PC
 

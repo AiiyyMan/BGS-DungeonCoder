@@ -93,3 +93,5 @@ void plat_wait_frame(void)
     else
         next_frame = now;
 }
+
+const char *plat_info(void) { return "SDL2 WINDOW, RGB565"; }
