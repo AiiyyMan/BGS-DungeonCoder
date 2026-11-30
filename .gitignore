@@ -1,0 +1,6 @@
+cardpop
+cardpop-sdl
+cardpop-headless
+test_sim
+*.o
+*.ppm
