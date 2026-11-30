@@ -41,17 +41,21 @@ sudo apt install build-essential git
 git clone https://github.com/AiiyyMan/CardPoP.git
 cd CardPoP
 make
-sudo ./cardpop
+sudo make install
 ```
 
-`sudo` is only needed if your user can't open `/dev/fb0` and `/dev/input`;
-adding the user to the `video` and `input` groups works too. If the stock
-launcher is drawing to the screen at the same time, run the game from an SSH
-session or stop the launcher first.
+`make install` adds **Dungeon Coder** to the launcher's app list (it shows up
+within a few seconds). Start it from there: the launcher then stops drawing
+and gives the game the whole screen. Press `Esc` on the title screen to go
+back to the launcher; holding `Esc` for a few seconds force-closes the game.
+
+You can also run `sudo ./cardpop` from the launcher's CLI app, but the
+launcher keeps drawing while its terminal is open, so its clock, Wi-Fi and
+battery icons flash over the top right corner of the game.
 
 Settings (environment variables):
 
-- `CARDPOP_FB` — framebuffer device (default `/dev/fb0`)
+- `CARDPOP_FB` — framebuffer device (default: the LCD, auto-detected)
 - `CARDPOP_KBD` — keyboard event device (default: every keyboard found)
 - `CARDPOP_UNLOCK_ALL=1` — open every level
 - `CARDPOP_SAVE` — progress file (default `~/.cardpop_save`)

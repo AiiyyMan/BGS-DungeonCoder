@@ -1,6 +1,8 @@
 # Dungeon Coder
 #   make          build for the CardputerZero / Raspberry Pi (framebuffer)
 #   make sdl      build the desktop preview (needs SDL2)
+#   sudo make install   add the game to the CardputerZero launcher's app list
+#   sudo make uninstall remove it again
 #   make test     run the game-rule tests
 #   make headless build the scripted screenshot driver
 
@@ -30,7 +32,19 @@ test: test_sim
 test_sim: tests/test_sim.c $(CORE) $(HEADERS)
 	$(CC) $(CFLAGS) -o $@ tests/test_sim.c $(CORE)
 
+# The stock launcher lists every .desktop file in its applications folder and
+# gives an app started from there the whole screen.
+APPLAUNCH ?= /usr/share/APPLaunch
+
+install: cardpop
+	install -d $(APPLAUNCH)/bin $(APPLAUNCH)/applications
+	install -m 755 cardpop $(APPLAUNCH)/bin/cardpop
+	install -m 644 cardpop.desktop $(APPLAUNCH)/applications/cardpop.desktop
+
+uninstall:
+	$(RM) $(APPLAUNCH)/bin/cardpop $(APPLAUNCH)/applications/cardpop.desktop
+
 clean:
 	$(RM) cardpop cardpop-sdl cardpop-headless test_sim
 
-.PHONY: all sdl headless test clean
+.PHONY: all sdl headless test clean install uninstall

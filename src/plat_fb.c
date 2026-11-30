@@ -1,7 +1,13 @@
 /* CardputerZero / Raspberry Pi backend: draws straight to the Linux
  * framebuffer and reads the keyboard through evdev. No libraries needed.
- *   CARDPOP_FB   framebuffer device (default /dev/fb0)
- *   CARDPOP_KBD  keyboard event device (default: every keyboard found) */
+ *   CARDPOP_FB   framebuffer device (default: the LCD, found the same way
+ *                the stock launcher finds it)
+ *   CARDPOP_KBD  keyboard event device (default: every keyboard found)
+ *
+ * When started from the stock launcher's app list, the launcher stops
+ * drawing and hands us the screen, but keeps listening for a long press of
+ * Esc so it can close a stuck app. So in that case we must not grab the
+ * keyboard for ourselves. */
 #define _DEFAULT_SOURCE
 #include <dirent.h>
 #include <fcntl.h>
@@ -34,6 +40,36 @@ static struct timespec next_frame;
 static uint32_t lut[65536]; /* our RGB565 -> the screen's pixel format */
 static int native565;
 static char info[80];
+static int from_launcher;
+
+/* The LCD is not always fb0 (HDMI can take that number). */
+static const char *find_lcd(void)
+{
+    static char path[64];
+    const char *e;
+    FILE *f;
+
+    if ((e = getenv("CARDPOP_FB")) && *e)
+        return e;
+    if ((e = getenv("APPLAUNCH_LINUX_FBDEV_DEVICE")) && *e)
+        return e; /* set by the launcher for the apps it starts */
+    if (access("/dev/fb_lcd", F_OK) == 0)
+        return "/dev/fb_lcd";
+    f = fopen("/proc/fb", "r");
+    if (f) {
+        char line[128];
+        int n;
+        while (fgets(line, sizeof line, f)) {
+            if (strstr(line, "st7789") && sscanf(line, "%d", &n) == 1) {
+                fclose(f);
+                snprintf(path, sizeof path, "/dev/fb%d", n);
+                return path;
+            }
+        }
+        fclose(f);
+    }
+    return "/dev/fb0";
+}
 
 static uint32_t field(unsigned v8, const struct fb_bitfield *f)
 {
@@ -93,7 +129,8 @@ static void add_keyboard(const char *path)
         close(fd);
         return;
     }
-    ioctl(fd, EVIOCGRAB, 1); /* keep our key presses out of the console */
+    if (!from_launcher)
+        ioctl(fd, EVIOCGRAB, 1); /* keep key presses out of the terminal */
     kbd[n_kbd++] = fd;
 }
 
@@ -122,11 +159,11 @@ static void find_keyboards(void)
 
 int plat_init(void)
 {
-    const char *dev = getenv("CARDPOP_FB");
+    const char *dev = find_lcd();
+    const char *launcher = getenv("APPLAUNCH_LINUX_FBDEV_DEVICE");
     struct sigaction sa;
 
-    if (!dev)
-        dev = "/dev/fb0";
+    from_launcher = launcher && *launcher;
     fb_fd = open(dev, O_RDWR);
     if (fb_fd < 0) {
         perror(dev);
@@ -169,7 +206,8 @@ int plat_init(void)
         return -1;
     }
 
-    tty_fd = open("/dev/tty0", O_RDWR);
+    if (!from_launcher)
+        tty_fd = open("/dev/tty0", O_RDWR);
     if (tty_fd >= 0)
         ioctl(tty_fd, KDSETMODE, KD_GRAPHICS); /* hide the text cursor */
 
@@ -185,7 +223,8 @@ int plat_init(void)
 void plat_shutdown(void)
 {
     for (int i = 0; i < n_kbd; i++) {
-        ioctl(kbd[i], EVIOCGRAB, 0);
+        if (!from_launcher)
+            ioctl(kbd[i], EVIOCGRAB, 0);
         close(kbd[i]);
     }
     if (tty_fd >= 0) {
