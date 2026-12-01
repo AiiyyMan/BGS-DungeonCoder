@@ -348,7 +348,7 @@ void app_update(void)
 
 static void draw_hero(int cx, int fy, int pose, int f)
 {
-    const uint16_t skin = RGB(224, 172, 130), hood = RGB(48, 184, 170),
+    const uint16_t skin = RGB(204, 150, 108), hood = RGB(48, 184, 170),
                    tunic = RGB(30, 136, 130), scarf = RGB(245, 150, 50),
                    boot = RGB(104, 68, 44), leg = RGB(58, 60, 96),
                    steel = RGB(226, 232, 240);
