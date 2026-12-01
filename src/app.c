@@ -12,6 +12,7 @@
 
 #define MAX_LEVELS 16
 #define TICK_FRAMES 11
+#define GHOST_GAP 1.05 /* tiles between a catching ghost and Pip */
 
 #define TILE 16
 #define FLOOR_Y 66
@@ -24,7 +25,7 @@
 #define HINT_Y 160
 
 enum { S_TITLE, S_INTRO, S_EDIT, S_RUN, S_DONE, S_HELP, S_FINISH, S_TEST };
-enum { P_STAND, P_RUN, P_JUMP, P_DUCK, P_ATTACK, P_DOWN, P_CHEER };
+enum { P_STAND, P_RUN, P_JUMP, P_DUCK, P_ATTACK, P_DOWN, P_CHEER, P_SCARED };
 
 #define C_BLACK RGB(0, 0, 0)
 #define C_WHITE RGB(255, 255, 255)
@@ -51,6 +52,10 @@ static struct {
     uint16_t msg_color;
     int err_line;
     uint32_t seed;
+    /* When the code runs out before the door, the ghost comes for Pip. */
+    int out_of_code;
+    double ghost_x; /* ghost position in tiles while it closes in */
+    int hot_line;   /* last line that ran, for the highlight */
 } A;
 
 /* ---- save file ---- */
@@ -108,6 +113,7 @@ static void say(const char *text, uint16_t color)
 static void enter_edit(void)
 {
     A.state = S_EDIT;
+    A.out_of_code = 0;
     world_init(&A.world, def(), A.seed);
     if (A.cursor > prog()->n)
         A.cursor = prog()->n;
@@ -144,6 +150,8 @@ static void start_run(void)
     world_init(&A.world, def(), A.seed);
     A.anim = 0;
     A.msg_timer = 0;
+    A.out_of_code = 0;
+    A.hot_line = -1;
     A.state = S_RUN;
 }
 
@@ -315,7 +323,18 @@ void app_update(void)
     if (A.msg_timer > 0)
         A.msg_timer--;
 
-    if (A.state == S_RUN) {
+    if (A.state == S_RUN && A.out_of_code) {
+        /* the ghost glides up behind Pip and stops right at his back */
+        double stop = A.world.hero - GHOST_GAP;
+        A.ghost_x += 0.2;
+        if (A.ghost_x >= stop) {
+            A.ghost_x = stop;
+            A.world.status = ST_FAIL;
+            A.world.fail = FAIL_GHOST;
+            A.state = S_DONE;
+            A.done_anim = 0;
+        }
+    } else if (A.state == S_RUN) {
         if (A.anim > 0 && A.anim < TICK_FRAMES) {
             A.anim++; /* still showing the current move */
         } else if (A.anim && A.world.status != ST_RUNNING) {
@@ -329,14 +348,18 @@ void app_update(void)
         } else {
             int act = runner_next(&A.runner, &A.world);
             if (act < 0) {
-                A.world.status = ST_FAIL;
-                A.world.fail = FAIL_ENDED;
+                int ox = (SW - A.world.w * TILE) / 2;
+                double offscreen = -(ox + TILE) / (double)TILE;
+                A.out_of_code = 1;
                 A.world.act = -1;
-                A.state = S_DONE;
-                A.done_anim = 0;
+                A.anim = 0;
+                A.ghost_x = A.world.has_ghost && A.world.ghost > offscreen
+                                ? A.world.ghost
+                                : offscreen;
                 return;
             }
             world_step(&A.world, act);
+            A.hot_line = A.runner.cur;
             A.anim = 1;
         }
     } else if (A.state == S_DONE) {
@@ -346,11 +369,26 @@ void app_update(void)
 
 /* ---- art ---- */
 
-static void draw_hero(int cx, int fy, int pose, int f)
+/* Blend a colour most of the way to ghostly pale blue. */
+static uint16_t pale(int r, int g, int b, int frozen)
 {
-    const uint16_t skin = RGB(204, 150, 108), hood = RGB(48, 184, 170),
-                   tunic = RGB(30, 136, 130), scarf = RGB(245, 150, 50),
-                   boot = RGB(104, 68, 44), leg = RGB(58, 60, 96),
+    if (frozen) {
+        r = (r * 35 + 190 * 65) / 100;
+        g = (g * 35 + 225 * 65) / 100;
+        b = (b * 35 + 255 * 65) / 100;
+    }
+    return RGB(r, g, b);
+}
+
+/* frozen: scared stiff by the ghost, drawn pale */
+static void draw_hero(int cx, int fy, int pose, int f, int frozen)
+{
+    const uint16_t skin = pale(204, 150, 108, frozen),
+                   hood = pale(48, 184, 170, frozen),
+                   tunic = pale(30, 136, 130, frozen),
+                   scarf = pale(245, 150, 50, frozen),
+                   boot = pale(104, 68, 44, frozen),
+                   leg = pale(58, 60, 96, frozen),
                    steel = RGB(226, 232, 240);
     int by = fy; /* body baseline */
 
@@ -416,10 +454,21 @@ static void draw_hero(int cx, int fy, int pose, int f)
     gfx_rect(cx - 3, by - 20, 7, 5, skin);
     gfx_rect(cx - 4, by - 21, 8, 2, hood);
     gfx_rect(cx - 4, by - 21, 2, 6, hood);
-    gfx_rect(cx + 2, by - 18, 1, 2, C_BLACK);
+    if (pose == P_SCARED) { /* wide eye, open mouth */
+        gfx_rect(cx + 1, by - 19, 2, 2, C_WHITE);
+        gfx_rect(cx + 2, by - 18, 1, 1, C_BLACK);
+        gfx_rect(cx + 2, by - 16, 2, 1, C_BLACK);
+    } else {
+        gfx_rect(cx + 2, by - 18, 1, 2, C_BLACK);
+    }
 
     /* arms */
-    if (pose == P_ATTACK) {
+    if (pose == P_SCARED) {
+        gfx_rect(cx - 6, by - 20, 2, 7, hood);
+        gfx_rect(cx + 4, by - 20, 2, 7, hood);
+        gfx_rect(cx - 6, by - 21, 2, 1, skin);
+        gfx_rect(cx + 4, by - 21, 2, 1, skin);
+    } else if (pose == P_ATTACK) {
         gfx_rect(cx + 2, by - 13, 5, 2, hood);
         gfx_rect(cx + 7, by - 15, 1, 5, boot);
         gfx_rect(cx + 8, by - 13, 9, 1, steel);
@@ -463,7 +512,7 @@ static void draw_guard(int cx, int fy, int hp, int flash, int dead)
         gfx_rect(cx - 3 + i * 4, fy - 32, 3, 3, C_RED);
 }
 
-static void draw_ghost(int cx, int fy, int f)
+static void draw_ghost(int cx, int fy, int f, int grin)
 {
     const uint16_t body = RGB(196, 230, 255), shade = RGB(140, 180, 225);
     int bob = (int)(sin(f * 0.25) * 2.0);
@@ -477,6 +526,10 @@ static void draw_ghost(int cx, int fy, int f)
     gfx_rect(cx, y - 15, 2, 4, C_BLACK);
     gfx_rect(cx + 3, y - 15, 2, 4, C_BLACK);
     gfx_rect(cx, y - 9, 5, 1, C_BLACK);
+    if (grin) {
+        gfx_rect(cx - 1, y - 10, 1, 1, C_BLACK);
+        gfx_rect(cx + 5, y - 10, 1, 1, C_BLACK);
+    }
 }
 
 static void draw_pit(int x)
@@ -578,11 +631,17 @@ static void draw_scene(void)
     }
 
     /* ghost */
-    if (w->has_ghost) {
+    if (A.out_of_code) {
+        draw_ghost(ox + (int)(A.ghost_x * TILE) + 8, FLOOR_Y, A.frame,
+                   A.state == S_DONE);
+    } else if (w->has_ghost) {
         double g = w->ghost;
+        int caught = w->status == ST_FAIL && w->fail == FAIL_GHOST;
         if (running && w->ticks > 0 && w->status != ST_WIN)
             g = w->ghost - 1 + t;
-        draw_ghost(ox + (int)(g * TILE) + 8, FLOOR_Y, A.frame);
+        if (caught && g > w->hero - GHOST_GAP)
+            g = w->hero - GHOST_GAP; /* stop at Pip's back, not on top */
+        draw_ghost(ox + (int)(g * TILE) + 8, FLOOR_Y, A.frame, caught);
     }
 
     /* hero */
@@ -590,6 +649,7 @@ static void draw_scene(void)
         double hx = w->hero;
         int pose = P_STAND, fy = FLOOR_Y, f = 0;
         int moving = running && w->act >= 0;
+        int frozen = 0, cx;
         char here;
 
         if (moving)
@@ -621,15 +681,41 @@ static void draw_scene(void)
             pose = P_CHEER;
             fy -= (A.done_anim / 5) & 1;
         }
-        if (w->status == ST_FAIL && w->fail != FAIL_ENDED &&
-            (done || t > 0.75)) {
-            pose = P_DOWN;
-            if (w->fail == FAIL_PIT) {
-                int drop = done ? A.done_anim * 2 : 0;
-                fy += drop > 14 ? 14 : drop;
+        cx = ox + (int)(hx * TILE) + 8;
+        if (w->status == ST_FAIL && (done || t > 0.75)) {
+            if (w->fail == FAIL_GHOST) {
+                /* scared stiff: pale, hands up, shivering */
+                int s = (A.frame / 3) & 1;
+                pose = P_SCARED;
+                frozen = 1;
+                gfx_rect(cx - 10 - s, FLOOR_Y - 18, 1, 5, RGB(190, 225, 255));
+                gfx_rect(cx - 12 + s, FLOOR_Y - 11, 1, 5, RGB(190, 225, 255));
+                gfx_rect(cx + 9 + s, FLOOR_Y - 18, 1, 5, RGB(190, 225, 255));
+                gfx_rect(cx + 11 - s, FLOOR_Y - 11, 1, 5, RGB(190, 225, 255));
+                cx += s;
+            } else if (w->fail == FAIL_GUARD) {
+                /* caught: hands up and a red mark over his head */
+                pose = P_SCARED;
+                if (!done || (A.done_anim / 6) % 4 != 3) {
+                    gfx_rect(cx - 1, fy - 33, 2, 6, C_RED);
+                    gfx_rect(cx - 1, fy - 25, 2, 2, C_RED);
+                }
+            } else {
+                pose = P_DOWN;
+                if (w->fail == FAIL_PIT) {
+                    int drop = done ? A.done_anim * 2 : 0;
+                    fy += drop > 14 ? 14 : drop;
+                }
             }
         }
-        draw_hero(ox + (int)(hx * TILE) + 8, fy, pose, f);
+        if (A.out_of_code && !done) { /* "..." while he waits */
+            gfx_rect(cx - 6, fy - 36, 13, 9, C_WHITE);
+            gfx_rect(cx - 2, fy - 27, 3, 2, C_WHITE);
+            for (int k = 0; k < 3; k++)
+                if ((A.frame / 6) % 4 > k)
+                    gfx_rect(cx - 4 + k * 4, fy - 32, 2, 2, C_BLACK);
+        }
+        draw_hero(cx, fy, pose, f, frozen);
     }
     gfx_noclip();
 }
@@ -648,13 +734,16 @@ static void draw_status(void)
             snprintf(buf, sizeof buf, "LEVEL CLEAR WITH %d LINES!", prog()->n);
         else
             snprintf(buf, sizeof buf, "%s",
-                     A.world.fail == FAIL_ENDED &&
-                             A.world.hero == A.world.door - 1
-                         ? "SO CLOSE! WALK INTO THE DOOR."
-                         : fail_text(A.world.fail));
+                     A.out_of_code ? "OUT OF CODE! THE GHOST SCARED YOU STIFF."
+                                   : fail_text(A.world.fail));
         gfx_text(4, STATUS_Y + 2, buf, C_WHITE, 1);
         gfx_text(SW - 4 - gfx_textw(win ? "ENTER: NEXT" : "ENTER: FIX", 1),
                  STATUS_Y + 2, win ? "ENTER: NEXT" : "ENTER: FIX", C_YELLOW, 1);
+        return;
+    }
+    if (A.out_of_code) {
+        gfx_text(4, STATUS_Y + 2, "OUT OF CODE... THE GHOST IS COMING!",
+                 C_YELLOW, 1);
         return;
     }
     if (A.msg_timer > 0) {
@@ -701,7 +790,7 @@ static void draw_program(void)
         uint16_t c = op_color(p->lines[i].op);
 
         line_text(&p->lines[i], buf);
-        if (live && i == A.runner.cur) {
+        if (live && i == A.hot_line) {
             int bad = A.state == S_DONE && A.world.status == ST_FAIL;
             gfx_rect(x - 2, y, COL_W - 2, ROW_H - 1,
                      bad ? RGB(150, 40, 46) : RGB(190, 150, 30));
@@ -830,8 +919,8 @@ static void draw_title(void)
                     1);
     gfx_rect(0, 96, SW, 2, RGB(138, 132, 152));
     gfx_rect(0, 98, SW, 10, RGB(92, 86, 106));
-    draw_ghost(84, 96, A.frame);
-    draw_hero(150, 96, P_RUN, (A.frame / 5) & 1);
+    draw_ghost(84, 96, A.frame, 0);
+    draw_hero(150, 96, P_RUN, (A.frame / 5) & 1, 0);
     draw_guard(236, 96, 1, 0, 0);
     snprintf(buf, sizeof buf, "%sLEVEL %d: %s%s", A.pick > 0 ? "< " : "  ",
              A.pick + 1, g_levels[A.pick].name,
@@ -861,7 +950,7 @@ static void draw_finish(void)
 {
     gfx_clear(RGB(22, 24, 42));
     gfx_text_center(SW / 2, 20, "YOU ESCAPED!", C_YELLOW, 3);
-    draw_hero(SW / 2, 92 - ((A.frame / 6) & 1) * 3, P_CHEER, 0);
+    draw_hero(SW / 2, 92 - ((A.frame / 6) & 1) * 3, P_CHEER, 0, 0);
     gfx_text_center(SW / 2, 108, "PIP IS FREE, AND YOU CAN CODE:", C_TEXT, 1);
     gfx_text_center(SW / 2, 122, "SEQUENCES, LOOPS AND IF-ELSE.", C_CYAN, 1);
     gfx_text_center(SW / 2, 150, "PRESS ANY KEY", C_GREEN, 1);

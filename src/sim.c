@@ -173,8 +173,8 @@ const char *fail_text(Fail f)
     case FAIL_PIT: return "SPLAT! JUMP OVER THE PITS.";
     case FAIL_BLADE: return "OUCH! DUCK UNDER THE BLADES.";
     case FAIL_JUMP_BLADE: return "OUCH! DON'T JUMP INTO BLADES.";
-    case FAIL_GUARD: return "CAUGHT! ATTACK THE GUARD FIRST.";
-    case FAIL_GHOST: return "TOO SLOW! THE GHOST GOT YOU.";
+    case FAIL_GUARD: return "THE GUARD CAUGHT YOU! ATTACK FIRST.";
+    case FAIL_GHOST: return "THE GHOST SCARED YOU STIFF!";
     case FAIL_ENDED: return "THE CODE ENDED BEFORE THE DOOR.";
     default: return "";
     }

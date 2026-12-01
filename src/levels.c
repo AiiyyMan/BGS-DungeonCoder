@@ -2,7 +2,7 @@
 
 const LevelDef g_levels[] = {
     { "FIRST STEPS", "....D", "F",
-      { "PIP IS STUCK IN THE DUNGEON!", "WRITE CODE TO REACH THE DOOR.",
+      { "PIP MUST REACH THE DOOR BEFORE", "THE GHOST COMES. WRITE HIS CODE!",
         "PRESS F TO ADD A FORWARD STEP." },
       8, 1, 0, 0, 0, 0, 0 },
     { "MIND THE GAP", "..^..^.D", "FJ",
@@ -29,7 +29,7 @@ const LevelDef g_levels[] = {
       { "SPOT THE PATTERN.", "A REPEAT CAN HOLD", "SEVERAL COMMANDS." },
       6, 1, 0, 0, 0, 0, 0 },
     { "GHOST!", "...G...^..G...D", "FJDAR",
-      { "A GHOST IS CHASING PIP!", "TOUGH GUARDS NEED 2 HITS.",
+      { "NOW THE GHOST CHASES PIP!", "TOUGH GUARDS NEED 2 HITS.",
         "DON'T WASTE A SINGLE MOVE." },
       20, 2, 5, 0, 0, 0, 0 },
     { "LOOK AHEAD", "..^...^..^....^..D", "FJDARP",

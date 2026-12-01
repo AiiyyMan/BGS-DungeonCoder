@@ -23,8 +23,10 @@ Each command is one key press, and the whole word appears in the code:
 Other keys: `Enter` run, `Del` erase a line, arrows move the cursor (on the
 CardputerZero: `Fn` + `F` `Z` `X` `C`), `H` help, `Esc` back to the level menu.
 
-Fall in a pit, walk into a blade or a guard, or let the ghost catch up, and
-Pip goes back to the start so you can fix the code.
+Fall in a pit, walk into a blade or get caught by a guard, and the run stops
+so you can fix the code. And don't dawdle: if the code runs out before the
+door, the ghost trundles in and scares Pip stiff. On later levels the ghost
+chases from the start, so wasted moves get you caught.
 
 The 12 levels introduce one idea at a time: sequences, then `REPEAT` loops
 (levels with a line limit), then a ghost that punishes wasted moves, then
