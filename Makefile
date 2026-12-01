@@ -37,12 +37,14 @@ test_sim: tests/test_sim.c $(CORE) $(HEADERS)
 APPLAUNCH ?= /usr/share/APPLaunch
 
 install: cardpop
-	install -d $(APPLAUNCH)/bin $(APPLAUNCH)/applications
+	install -d $(APPLAUNCH)/bin $(APPLAUNCH)/applications $(APPLAUNCH)/share/images
+	install -m 644 assets/cardpop_100.png $(APPLAUNCH)/share/images/cardpop_100.png
 	install -m 755 cardpop $(APPLAUNCH)/bin/cardpop
 	install -m 644 cardpop.desktop $(APPLAUNCH)/applications/cardpop.desktop
 
 uninstall:
-	$(RM) $(APPLAUNCH)/bin/cardpop $(APPLAUNCH)/applications/cardpop.desktop
+	$(RM) $(APPLAUNCH)/bin/cardpop $(APPLAUNCH)/applications/cardpop.desktop \
+		$(APPLAUNCH)/share/images/cardpop_100.png
 
 clean:
 	$(RM) cardpop cardpop-sdl cardpop-headless test_sim
