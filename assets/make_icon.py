@@ -1,27 +1,36 @@
-"""Draws the launcher icon (assets/cardpop_100.png): Pip's hooded head.
+"""Draws the launcher icon (assets/cardpop_100.png): Pip, mid-stride.
 Run from the repository root: python3 assets/make_icon.py"""
 from PIL import Image
 
 ART = """
-...HHHHHH...
-..HHHHHHHHL.
-.HHHHHHHHHHL
-.HHdSSSSSSSL
-.HHdSSSSSSSS
-.HHdSSESSESS
-.HHdSSESSESS
-.HHdSSSSSSSS
-..HdsSSSSSs.
-OOOOOOOOOOO.
-OOoOOOOOOOOO
-OOo.TTTTTT..
+......HHHHHHH...
+.....HHHHHHHHL..
+.....HHdSSSSSL..
+.....HHdSSESES..
+.....HHdSSESES..
+.....HHdSSSSSS..
+......HdsSSSs...
+OOOOOOOOOOOOO...
+.OOOo.OOOOOOO...
+......TTTTTTT...
+.....HTTTTTTTH..
+.....HTTTTTTTH..
+.....STTTTTTTS..
+......BBBBBBB...
+......TTTTTTT...
+......PPP.PPP...
+.....PPP...PPP..
+....PPP.....PPP.
+...KKKK.....KKKK
+...KKKK.....KKKK
 """
 COLORS = {
     "H": (48, 184, 170), "L": (96, 220, 205), "d": (30, 136, 130),
     "S": (242, 196, 158), "s": (214, 160, 124), "E": (24, 26, 44),
     "O": (245, 150, 50), "o": (200, 110, 30), "T": (30, 136, 130),
+    "B": (104, 68, 44), "P": (98, 102, 150), "K": (150, 100, 64),
 }
-CELL = 6
+CELL = 4
 rows = ART.strip().split("\n")
 img = Image.new("RGBA", (100, 100), (0, 0, 0, 0))
 ox = (100 - len(rows[0]) * CELL) // 2
