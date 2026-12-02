@@ -41,8 +41,9 @@ There are 30 levels in six worlds of five, one idea per world:
 5. `REPEAT` a pattern
 6. `IF`, ending in halls that reshuffle on every run
 
-The first version of the game (12 levels, `IF`/`ELSE` blocks) is kept as the
-tag `v1-classic`: `git checkout v1-classic && make && sudo make install`.
+The first version of the game (12 levels, `IF`/`ELSE` blocks) is commit
+`b6fdda8`. To go back to it: `git checkout b6fdda8 && make && sudo make install`.
+To return to the newest version: `git checkout main && git pull && make && sudo make install`.
 
 ## Build and run on the CardputerZero
 
