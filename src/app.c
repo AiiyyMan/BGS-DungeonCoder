@@ -76,13 +76,14 @@ static const char *save_path(void)
     return path;
 }
 
-/* Line 1: the highest unlocked level. Line 2: stars per level. */
+/* "DC2", the highest unlocked level, then stars per level. A save from the
+ * first version has no "DC2" and is ignored: its levels were different. */
 static void save_progress(void)
 {
     FILE *f = fopen(save_path(), "w");
     if (!f)
         return;
-    fprintf(f, "%d\n", A.unlocked);
+    fprintf(f, "DC2 %d\n", A.unlocked);
     for (int i = 0; i < g_level_count; i++)
         fputc('0' + A.stars[i], f);
     fputc('\n', f);
@@ -95,10 +96,8 @@ static void load_progress(void)
     char stars[MAX_LEVELS + 1] = "";
     int v = 0;
     if (f) {
-        if (fscanf(f, "%d", &v) != 1)
+        if (fscanf(f, " DC2 %d %32s", &v, stars) < 1)
             v = 0;
-        if (fscanf(f, "%32s", stars) != 1)
-            stars[0] = 0;
         fclose(f);
     }
     if (getenv("CARDPOP_UNLOCK_ALL"))
@@ -770,39 +769,47 @@ static void draw_star(const char *const *rows, int cx, int cy, int scale,
 #define STAR_FIRST 14 /* frames after the win before the first star */
 #define STAR_STEP 13  /* frames between stars */
 
-/* The three stars that count up after a win; the last one earned
- * throws sparks. */
+/* After a win the code panel makes way for the three stars. They count
+ * up one by one and the last one earned throws sparks. */
 static void draw_win_stars(void)
 {
-    const uint16_t empty = RGB(64, 66, 98);
+    const uint16_t empty = RGB(58, 60, 92);
+    const int cy = PROG_Y + 24;
     int n = A.won_stars, t = A.done_anim;
     int last_at = STAR_FIRST + (n - 1) * STAR_STEP;
 
-    gfx_rect(SW / 2 - 62, 0, 124, 42, RGB(96, 92, 114));
-    gfx_rect(SW / 2 - 61, 1, 122, 40, C_PANEL);
+    gfx_rect(0, PROG_Y, SW, SH - PROG_Y, C_PANEL);
     for (int i = 0; i < 3; i++) {
-        int cx = SW / 2 + (i - 1) * 36, age = t - (STAR_FIRST + i * STAR_STEP);
+        int cx = SW / 2 + (i - 1) * 56, age = t - (STAR_FIRST + i * STAR_STEP);
         if (i < n && age >= 0)
-            draw_star(star_big, cx, 15, 2, age < 3 ? C_WHITE : C_YELLOW);
+            draw_star(star_big, cx, cy - (age < 3 ? 2 : 0), 3,
+                      age < 3 ? C_WHITE : C_YELLOW);
         else
-            draw_star(star_big, cx, 15, 2, empty);
+            draw_star(star_big, cx, cy, 3, empty);
     }
     if (t >= last_at) {
-        int cx = SW / 2 + (n - 2) * 36, age = t - last_at;
-        char buf[24];
+        int cx = SW / 2 + (n - 2) * 56, age = t - last_at;
+        char buf[56];
 
         snprintf(buf, sizeof buf, "%d OF 3 STARS", n);
-        gfx_text_center(SW / 2, 31, buf, n == 3 ? C_YELLOW : C_TEXT, 1);
-        if (age < 24) { /* the burst */
-            for (int k = 0; k < 12; k++) {
-                double a = k * 0.5236 + 0.26, r = 9.0 + age * 1.6;
-                int px = cx + (int)(cos(a) * r), py = 15 + (int)(sin(a) * r * 0.8);
-                int size = age < 8 ? 3 : age < 16 ? 2 : 1;
-                gfx_rect(px, py, size, size, (k + age / 3) & 1 ? C_WHITE : C_YELLOW);
+        gfx_text_center(SW / 2, PROG_Y + 48, buf, n == 3 ? C_YELLOW : C_TEXT, 1);
+        if (n < 3 && age > 2 * STAR_STEP) {
+            snprintf(buf, sizeof buf, "FOR 3 STARS USE %d LINES.   ESC: TRY AGAIN",
+                     def()->par);
+            gfx_text_center(SW / 2, PROG_Y + 60, buf, C_DIM, 1);
+        }
+        if (age < 26) { /* the burst */
+            for (int k = 0; k < 14; k++) {
+                double a = k * 0.4488 + 0.2, r = 14.0 + age * 2.2;
+                int px = cx + (int)(cos(a) * r), py = cy + (int)(sin(a) * r * 0.75);
+                int size = age < 9 ? 3 : age < 18 ? 2 : 1;
+                if (py >= PROG_Y)
+                    gfx_rect(px, py, size, size,
+                             (k + age / 3) & 1 ? C_WHITE : C_YELLOW);
             }
         } else if ((age / 5) % 4 == 0) { /* then a slow twinkle */
             int k = (age / 20) % 4;
-            int px = cx + (k & 1 ? 10 : -11), py = 15 + (k & 2 ? 8 : -10);
+            int px = cx + (k & 1 ? 20 : -21), py = cy + (k & 2 ? 14 : -16);
             gfx_rect(px - 2, py, 5, 1, C_WHITE);
             gfx_rect(px, py - 2, 1, 5, C_WHITE);
         }
@@ -969,8 +976,6 @@ static void draw_scene(void)
         }
         draw_hero(cx, fy, pose, f, frozen);
     }
-    if (done && w->status == ST_WIN)
-        draw_win_stars();
     gfx_noclip();
 }
 
@@ -1152,13 +1157,6 @@ static void draw_hints(void)
         return;
     }
     if (A.state == S_DONE) {
-        if (A.world.status == ST_WIN && A.won_stars < 3 &&
-            A.done_anim > STAR_FIRST + 3 * STAR_STEP) {
-            char buf[56];
-            snprintf(buf, sizeof buf, "3 STARS: USE %d LINES.   ESC: TRY AGAIN",
-                     def()->par);
-            gfx_text(4, y + 1, buf, C_TEXT, 1);
-        }
         return;
     }
     if (A.if_line >= 0) { /* filling in an IF */
@@ -1349,8 +1347,12 @@ void app_render(void)
     default:
         draw_scene();
         draw_status();
-        draw_program();
-        draw_hints();
+        if (A.state == S_DONE && A.world.status == ST_WIN) {
+            draw_win_stars();
+        } else {
+            draw_program();
+            draw_hints();
+        }
         break;
     }
 }
