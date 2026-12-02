@@ -10,7 +10,8 @@
 #include "plat.h"
 #include "sim.h"
 
-#define MAX_LEVELS 16
+
+#define MAX_LEVELS 32
 #define TICK_FRAMES 11
 #define GHOST_GAP 1.05 /* tiles between a catching ghost and Pip */
 
@@ -21,7 +22,7 @@
 #define PROG_Y 99
 #define ROW_H 10
 #define ROWS 6
-#define COL_W 80
+#define COL_W 106
 #define HINT_Y 160
 
 enum { S_TITLE, S_INTRO, S_EDIT, S_RUN, S_DONE, S_HELP, S_FINISH, S_TEST };
@@ -42,11 +43,15 @@ enum { P_STAND, P_RUN, P_JUMP, P_DUCK, P_ATTACK, P_DOWN, P_CHEER, P_SCARED };
 static struct {
     int state, running;
     int level, unlocked, pick;
+    int stars[MAX_LEVELS]; /* best result per level, 0 = not cleared */
     Program progs[MAX_LEVELS];
     int cursor;
+    int if_line;    /* the IF being filled in, or -1 */
+    int digit_line; /* the REPEAT whose count was just typed, or -1 */
     World world;
     Runner runner;
     int anim, done_anim, frame;
+    int won_stars;
     char msg[64];
     int msg_timer;
     uint16_t msg_color;
@@ -71,22 +76,29 @@ static const char *save_path(void)
     return path;
 }
 
+/* Line 1: the highest unlocked level. Line 2: stars per level. */
 static void save_progress(void)
 {
     FILE *f = fopen(save_path(), "w");
     if (!f)
         return;
     fprintf(f, "%d\n", A.unlocked);
+    for (int i = 0; i < g_level_count; i++)
+        fputc('0' + A.stars[i], f);
+    fputc('\n', f);
     fclose(f);
 }
 
 static void load_progress(void)
 {
     FILE *f = fopen(save_path(), "r");
+    char stars[MAX_LEVELS + 1] = "";
     int v = 0;
     if (f) {
         if (fscanf(f, "%d", &v) != 1)
             v = 0;
+        if (fscanf(f, "%32s", stars) != 1)
+            stars[0] = 0;
         fclose(f);
     }
     if (getenv("CARDPOP_UNLOCK_ALL"))
@@ -96,6 +108,9 @@ static void load_progress(void)
     if (v > g_level_count - 1)
         v = g_level_count - 1;
     A.unlocked = v;
+    for (int i = 0; stars[i] && i < g_level_count; i++)
+        if (stars[i] >= '1' && stars[i] <= '3')
+            A.stars[i] = stars[i] - '0';
 }
 
 /* ---- helpers ---- */
@@ -110,10 +125,29 @@ static void say(const char *text, uint16_t color)
     A.msg_timer = 90;
 }
 
+static void remove_line(int i)
+{
+    Program *p = prog();
+    memmove(&p->lines[i], &p->lines[i + 1],
+            (size_t)(p->n - i - 1) * sizeof(Line));
+    p->n--;
+    if (A.cursor > i)
+        A.cursor--;
+}
+
+/* An IF that was never finished is thrown away. */
+static void cancel_if(void)
+{
+    if (A.if_line >= 0)
+        remove_line(A.if_line);
+    A.if_line = -1;
+}
+
 static void enter_edit(void)
 {
     A.state = S_EDIT;
     A.out_of_code = 0;
+    A.if_line = A.digit_line = -1;
     world_init(&A.world, def(), A.seed);
     if (A.cursor > prog()->n)
         A.cursor = prog()->n;
@@ -124,6 +158,7 @@ static void start_level(int level)
     A.level = level;
     A.cursor = prog()->n;
     A.err_line = -1;
+    A.if_line = A.digit_line = -1;
     A.msg_timer = 0;
     A.seed = A.seed * 31u + 17u + (uint32_t)A.frame;
     world_init(&A.world, def(), A.seed);
@@ -157,10 +192,34 @@ static void start_run(void)
 
 /* ---- editor ---- */
 
+/* The REPEAT the cursor is inside, or -1. Repeats are never nested. */
+static int block_at_cursor(void)
+{
+    const Program *p = prog();
+    for (int i = A.cursor - 1; i >= 0; i--) {
+        if (p->lines[i].op == OP_END)
+            return -1;
+        if (p->lines[i].op == OP_REPEAT)
+            return i;
+    }
+    return -1;
+}
+
+/* Can the player look for this danger on this level? */
+static int level_has(int danger)
+{
+    const LevelDef *d = def();
+    if (d->random)
+        return (danger == DG_PIT && d->n_pit) ||
+               (danger == DG_BLADE && d->n_blade) ||
+               (danger == DG_GUARD && d->n_guard);
+    return strchr(d->map, g_dangers[danger].cell) != 0;
+}
+
 static int insert_line(int op, int arg)
 {
     Program *p = prog();
-    if (p->n >= def()->max_lines || p->n >= MAX_LINES)
+    if (p->n >= MAX_LINES)
         return 0;
     memmove(&p->lines[A.cursor + 1], &p->lines[A.cursor],
             (size_t)(p->n - A.cursor) * sizeof(Line));
@@ -173,10 +232,9 @@ static int insert_line(int op, int arg)
 
 static void too_long(void)
 {
-    char buf[64];
-    snprintf(buf, sizeof buf, "ONLY %d LINES FIT HERE. USE FEWER!",
-             def()->max_lines < MAX_LINES ? def()->max_lines : MAX_LINES);
-    say(buf, C_YELLOW);
+    say(strchr(def()->keys, 'R') ? "THE PAGE IS FULL. TRY A REPEAT!"
+                                 : "THE PAGE IS FULL. ERASE A LINE FIRST.",
+        C_YELLOW);
 }
 
 static void add_command(int op, char key)
@@ -186,47 +244,115 @@ static void add_command(int op, char key)
         say("THAT KEY UNLOCKS IN A LATER LEVEL.", C_DIM);
         return;
     }
-    if (op_opens_block(op)) {
-        /* a block arrives with its END, cursor left inside it */
-        int limit = def()->max_lines < MAX_LINES ? def()->max_lines : MAX_LINES;
-        if (prog()->n + 2 > limit) {
+    if (op == OP_REPEAT) {
+        if (block_at_cursor() >= 0) {
+            say("PRESS SPACE TO FINISH THIS REPEAT FIRST.", C_YELLOW);
+            return;
+        }
+        if (prog()->n + 2 > MAX_LINES) {
             too_long();
             return;
         }
-        insert_line(op, op == OP_REPEAT ? 2 : 0);
+        /* the bracket arrives closed, with the cursor left inside it */
+        insert_line(OP_REPEAT, 2);
         insert_line(OP_END, 0);
         A.cursor--;
-        if (op == OP_REPEAT)
-            say("PRESS 2-9 TO SET HOW MANY TIMES.", C_CYAN);
+        say("PRESS A NUMBER: HOW MANY TIMES?", C_CYAN);
+    } else if (op == OP_IF) {
+        if (insert_line(OP_IF, IF_ARG(IF_UNSET, IF_UNSET)))
+            A.if_line = A.cursor - 1;
+        else
+            too_long();
     } else if (!insert_line(op, 0)) {
         too_long();
     }
 }
 
+/* IF is built in three presses: I, then a danger, then a move. */
+static void if_key(int k)
+{
+    Line *l = &prog()->lines[A.if_line];
+    int cond = IF_COND(l->arg);
+
+    if (k == K_BACK || k == K_ESC) {
+        cancel_if();
+        return;
+    }
+    if (cond >= DG_COUNT) {
+        for (int d = 0; d < DG_COUNT; d++)
+            if (k == g_dangers[d].key && level_has(d)) {
+                l->arg = IF_ARG(d, IF_UNSET);
+                return;
+            }
+    } else {
+        static const char moves[] = "FJDA";
+        const char *m = k > 0 && k < 128 ? strchr(moves, k) : 0;
+        if (m && *m && strchr(def()->keys, k)) {
+            l->arg = IF_ARG(cond, (int)(m - moves));
+            A.if_line = -1;
+            return;
+        }
+    }
+    say("PICK ONE OF THE YELLOW KEYS BELOW.", C_YELLOW);
+}
+
+static void digit_key(int d)
+{
+    Program *p = prog();
+    int b = block_at_cursor(), v;
+
+    if (b < 0) {
+        if (strchr(def()->keys, 'R'))
+            say("PUT THE CURSOR INSIDE A REPEAT FIRST.", C_DIM);
+        return;
+    }
+    /* a second digit right after the first makes 10 to 20 */
+    v = p->lines[b].arg * 10 + d;
+    if (A.digit_line != b || v > MAX_REPEAT)
+        v = d;
+    if (v < 1)
+        return;
+    p->lines[b].arg = (uint8_t)v;
+    A.digit_line = b;
+}
+
 static void edit_key(int k)
 {
     Program *p = prog();
+    int typed_line = A.digit_line;
 
     if (k >= 'a' && k <= 'z')
         k = k - 'a' + 'A';
+    if (A.if_line >= 0) {
+        if_key(k);
+        return;
+    }
+    A.digit_line = -1;
     switch (k) {
     case 'F': add_command(OP_FORWARD, 'F'); break;
     case 'J': add_command(OP_JUMP, 'J'); break;
     case 'D': add_command(OP_DUCK, 'D'); break;
     case 'A': add_command(OP_ATTACK, 'A'); break;
     case 'R': add_command(OP_REPEAT, 'R'); break;
-    case 'P': add_command(OP_IF_PIT, 'P'); break;
-    case 'B': add_command(OP_IF_BLADE, 'B'); break;
-    case 'G': add_command(OP_IF_GUARD, 'G'); break;
-    case 'E': add_command(OP_ELSE, 'E'); break;
-    case 'X': add_command(OP_END, 'R'); break;
+    case 'I': add_command(OP_IF, 'I'); break;
+    case ' ': {
+        int b = block_at_cursor();
+        if (b >= 0)
+            A.cursor = prog_end_of(p, b) + 1;
+        break;
+    }
     case K_BACK:
         A.err_line = -1;
         if (A.cursor > 0) {
-            memmove(&p->lines[A.cursor - 1], &p->lines[A.cursor],
-                    (size_t)(p->n - A.cursor) * sizeof(Line));
-            p->n--;
-            A.cursor--;
+            int i = A.cursor - 1;
+            if (p->lines[i].op == OP_END) {
+                A.cursor--; /* step back inside the bracket */
+            } else if (p->lines[i].op == OP_REPEAT) {
+                remove_line(prog_end_of(p, i)); /* its lines stay */
+                remove_line(i);
+            } else {
+                remove_line(i);
+            }
         }
         break;
     case K_UP: case ';': if (A.cursor > 0) A.cursor--; break;
@@ -241,20 +367,14 @@ static void edit_key(int k)
     case K_ESC: A.pick = A.level; A.state = S_TITLE; break;
     case 'H': case '?': A.state = S_HELP; break;
     default:
-        if (k >= '2' && k <= '9') {
-            int i = -1;
-            if (A.cursor > 0 && p->lines[A.cursor - 1].op == OP_REPEAT)
-                i = A.cursor - 1;
-            else if (A.cursor < p->n && p->lines[A.cursor].op == OP_REPEAT)
-                i = A.cursor;
-            if (i >= 0)
-                p->lines[i].arg = (uint8_t)(k - '0');
-            else
-                say("PUT THE CURSOR UNDER A REPEAT FIRST.", C_DIM);
+        if (k >= '0' && k <= '9') {
+            A.digit_line = typed_line;
+            digit_key(k - '0');
         }
         break;
     }
 }
+
 
 /* ---- input ---- */
 
@@ -340,9 +460,12 @@ void app_update(void)
         } else if (A.anim && A.world.status != ST_RUNNING) {
             A.state = S_DONE;
             A.done_anim = 0;
-            if (A.world.status == ST_WIN && A.level + 1 > A.unlocked &&
-                A.level + 1 < g_level_count) {
-                A.unlocked = A.level + 1;
+            if (A.world.status == ST_WIN) {
+                A.won_stars = stars_for(def(), prog_lines(prog()));
+                if (A.won_stars > A.stars[A.level])
+                    A.stars[A.level] = A.won_stars;
+                if (A.level + 1 > A.unlocked && A.level + 1 < g_level_count)
+                    A.unlocked = A.level + 1;
                 save_progress();
             }
         } else {
@@ -570,6 +693,122 @@ static void draw_door(int x, int open)
     }
 }
 
+static void draw_crate(int x, int flash, int broken)
+{
+    uint16_t wood = RGB(176, 124, 66), dark = RGB(112, 74, 40),
+             lite = RGB(214, 166, 100);
+
+    if (broken) {
+        gfx_rect(x + 1, FLOOR_Y - 2, 6, 2, dark);
+        gfx_rect(x + 9, FLOOR_Y - 3, 5, 3, wood);
+        gfx_rect(x + 5, FLOOR_Y - 4, 3, 2, lite);
+        return;
+    }
+    if (flash)
+        wood = dark = lite = C_WHITE;
+    gfx_rect(x + 1, FLOOR_Y - 14, 14, 14, wood);
+    gfx_rect(x + 1, FLOOR_Y - 14, 14, 2, dark);
+    gfx_rect(x + 1, FLOOR_Y - 2, 14, 2, dark);
+    gfx_rect(x + 1, FLOOR_Y - 14, 2, 14, dark);
+    gfx_rect(x + 13, FLOOR_Y - 14, 2, 14, dark);
+    for (int i = 0; i < 10; i++) /* cross plank */
+        gfx_rect(x + 3 + i, FLOOR_Y - 12 + i, 2, 1, lite);
+}
+
+/* A thick wooden beam at head height: duck under it. */
+static void draw_beam(int x)
+{
+    const uint16_t wood = RGB(150, 100, 56), dark = RGB(96, 62, 34),
+                   iron = RGB(96, 98, 116);
+
+    gfx_rect(x + 2, 0, 2, 38, iron);
+    gfx_rect(x + 12, 0, 2, 38, iron);
+    gfx_rect(x - 1, 38, TILE + 2, 15, wood);
+    gfx_rect(x - 1, 38, TILE + 2, 2, RGB(190, 138, 84));
+    gfx_rect(x - 1, 51, TILE + 2, 2, dark);
+    gfx_rect(x + 3, 44, 6, 1, dark);
+    gfx_rect(x + 8, 47, 5, 1, dark);
+}
+
+static void draw_fire(int x, int f)
+{
+    static const int tall[2][5] = { { 6, 11, 8, 12, 5 }, { 9, 7, 12, 8, 7 } };
+    const int *h = tall[(f / 4) & 1];
+
+    gfx_rect(x + 1, FLOOR_Y, 14, 3, RGB(40, 30, 30));
+    for (int i = 0; i < 5; i++) {
+        gfx_rect(x + 1 + i * 3, FLOOR_Y - h[i], 3, h[i], RGB(235, 90, 40));
+        gfx_rect(x + 1 + i * 3, FLOOR_Y - h[i] * 2 / 3, 3, h[i] * 2 / 3, C_ORANGE);
+        gfx_rect(x + 2 + i * 3, FLOOR_Y - h[i] / 3, 1, h[i] / 3, C_YELLOW);
+    }
+}
+
+static const char *const star_big[] = {
+    "......#......", "......#......", ".....###.....", ".....###.....",
+    "#############", ".###########.", "..#########..", "...#######...",
+    "...#######...", "..####.####..", "..###...###..", ".##.......##.", 0,
+};
+static const char *const star_small[] = {
+    "...#...", "...#...", "#######", ".#####.", "..###..", ".##.##.",
+    ".#...#.", 0,
+};
+
+/* Draws a star centred on cx, cy. */
+static void draw_star(const char *const *rows, int cx, int cy, int scale,
+                      uint16_t c)
+{
+    int w = (int)strlen(rows[0]), h = 0;
+    while (rows[h])
+        h++;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+            if (rows[y][x] == '#')
+                gfx_rect(cx - w * scale / 2 + x * scale,
+                         cy - h * scale / 2 + y * scale, scale, scale, c);
+}
+
+#define STAR_FIRST 14 /* frames after the win before the first star */
+#define STAR_STEP 13  /* frames between stars */
+
+/* The three stars that count up after a win; the last one earned
+ * throws sparks. */
+static void draw_win_stars(void)
+{
+    const uint16_t empty = RGB(64, 66, 98);
+    int n = A.won_stars, t = A.done_anim;
+    int last_at = STAR_FIRST + (n - 1) * STAR_STEP;
+
+    gfx_rect(SW / 2 - 62, 0, 124, 42, RGB(96, 92, 114));
+    gfx_rect(SW / 2 - 61, 1, 122, 40, C_PANEL);
+    for (int i = 0; i < 3; i++) {
+        int cx = SW / 2 + (i - 1) * 36, age = t - (STAR_FIRST + i * STAR_STEP);
+        if (i < n && age >= 0)
+            draw_star(star_big, cx, 15, 2, age < 3 ? C_WHITE : C_YELLOW);
+        else
+            draw_star(star_big, cx, 15, 2, empty);
+    }
+    if (t >= last_at) {
+        int cx = SW / 2 + (n - 2) * 36, age = t - last_at;
+        char buf[24];
+
+        snprintf(buf, sizeof buf, "%d OF 3 STARS", n);
+        gfx_text_center(SW / 2, 31, buf, n == 3 ? C_YELLOW : C_TEXT, 1);
+        if (age < 24) { /* the burst */
+            for (int k = 0; k < 12; k++) {
+                double a = k * 0.5236 + 0.26, r = 9.0 + age * 1.6;
+                int px = cx + (int)(cos(a) * r), py = 15 + (int)(sin(a) * r * 0.8);
+                int size = age < 8 ? 3 : age < 16 ? 2 : 1;
+                gfx_rect(px, py, size, size, (k + age / 3) & 1 ? C_WHITE : C_YELLOW);
+            }
+        } else if ((age / 5) % 4 == 0) { /* then a slow twinkle */
+            int k = (age / 20) % 4;
+            int px = cx + (k & 1 ? 10 : -11), py = 15 + (k & 2 ? 8 : -10);
+            gfx_rect(px - 2, py, 5, 1, C_WHITE);
+            gfx_rect(px, py - 2, 1, 5, C_WHITE);
+        }
+    }
+}
+
 static void draw_scene(void)
 {
     const World *w = &A.world;
@@ -628,6 +867,15 @@ static void draw_scene(void)
                        0);
         else if (c == 'g')
             draw_guard(x + 8, FLOOR_Y, 0, 0, 1);
+        else if (c == 'C' || c == 'c')
+            draw_crate(x,
+                       running && w->swing_hit && A.anim < 5 &&
+                           i == w->hero + 1,
+                       c == 'c');
+        else if (c == 'b')
+            draw_beam(x);
+        else if (c == 'f')
+            draw_fire(x, A.frame);
     }
 
     /* ghost */
@@ -655,7 +903,7 @@ static void draw_scene(void)
         if (moving)
             hx = w->from + (w->hero - w->from) * t;
         here = world_cell(w, w->hero);
-        if (here == 'v')
+        if (here == 'v' || here == 'b')
             pose = P_DUCK;
         if (moving) {
             switch (w->act) {
@@ -700,6 +948,10 @@ static void draw_scene(void)
                     gfx_rect(cx - 1, fy - 33, 2, 6, C_RED);
                     gfx_rect(cx - 1, fy - 25, 2, 2, C_RED);
                 }
+            } else if (w->fail == FAIL_FIRE) {
+                /* hopping about with hot feet */
+                pose = P_SCARED;
+                fy -= 3 + ((A.frame / 3) & 1) * 4;
             } else {
                 pose = P_DOWN;
                 if (w->fail == FAIL_PIT) {
@@ -717,6 +969,8 @@ static void draw_scene(void)
         }
         draw_hero(cx, fy, pose, f, frozen);
     }
+    if (done && w->status == ST_WIN)
+        draw_win_stars();
     gfx_noclip();
 }
 
@@ -731,7 +985,8 @@ static void draw_status(void)
         int win = A.world.status == ST_WIN;
         gfx_rect(0, STATUS_Y, SW, 11, win ? RGB(24, 96, 52) : RGB(120, 34, 40));
         if (win)
-            snprintf(buf, sizeof buf, "LEVEL CLEAR WITH %d LINES!", prog()->n);
+            snprintf(buf, sizeof buf, "LEVEL CLEAR WITH %d LINES!",
+                     prog_lines(prog()));
         else
             snprintf(buf, sizeof buf, "%s",
                      A.out_of_code ? "OUT OF CODE! THE GHOST SCARED YOU STIFF."
@@ -750,17 +1005,24 @@ static void draw_status(void)
         gfx_text(4, STATUS_Y + 2, A.msg, A.msg_color, 1);
         return;
     }
-    snprintf(buf, sizeof buf, "%d: %s", A.level + 1, def()->name);
+    snprintf(buf, sizeof buf, "%d-%d %s", A.level / WORLD_SIZE + 1,
+             A.level % WORLD_SIZE + 1, def()->name);
     gfx_text(4, STATUS_Y + 2, buf, C_TEXT, 1);
     if (A.state == S_RUN && A.world.has_ghost) {
         snprintf(buf, sizeof buf, "GHOST %d BEHIND",
                  A.world.hero - A.world.ghost);
         gfx_text(SW - 4 - gfx_textw(buf, 1), STATUS_Y + 2, buf, C_CYAN, 1);
     } else {
-        int max = def()->max_lines < MAX_LINES ? def()->max_lines : MAX_LINES;
-        snprintf(buf, sizeof buf, "LINES %d/%d", prog()->n, max);
-        gfx_text(SW - 4 - gfx_textw(buf, 1), STATUS_Y + 2, buf,
-                 prog()->n >= max ? C_YELLOW : C_DIM, 1);
+        /* "LINES 5", then three little stars and the count that earns them */
+        int n = prog_lines(prog()), x;
+        snprintf(buf, sizeof buf, "= %d", def()->par);
+        x = SW - 4 - gfx_textw(buf, 1);
+        gfx_text(x, STATUS_Y + 2, buf, C_DIM, 1);
+        for (int i = 0; i < 3; i++)
+            draw_star(star_small, x - 7 - i * 8, STATUS_Y + 5, 1, C_YELLOW);
+        snprintf(buf, sizeof buf, "LINES %d", n);
+        gfx_text(x - 36 - gfx_textw(buf, 1), STATUS_Y + 2, buf,
+                 n <= def()->par ? C_TEXT : C_DIM, 1);
     }
 }
 
@@ -768,38 +1030,64 @@ static uint16_t op_color(int op)
 {
     if (op == OP_REPEAT)
         return C_ORANGE;
-    if (op == OP_IF_PIT || op == OP_IF_BLADE || op == OP_IF_GUARD ||
-        op == OP_ELSE)
+    if (op == OP_IF)
         return C_PINK;
-    if (op == OP_END)
-        return C_DIM;
     return C_TEXT;
 }
+
+#define BLOCK_IN 8 /* how far the lines inside a bracket are pushed right */
 
 static void draw_program(void)
 {
     const Program *p = prog();
-    int indent[MAX_LINES];
+    int block[MAX_LINES];
     int live = A.state == S_RUN || A.state == S_DONE;
 
     gfx_rect(0, PROG_Y, SW, HINT_Y - PROG_Y, C_PANEL);
-    prog_indents(p, indent);
+    prog_blocks(p, block);
     for (int i = 0; i < p->n; i++) {
-        char buf[16];
+        char buf[20];
+        int op = p->lines[i].op;
         int x = (i / ROWS) * COL_W + 3, y = PROG_Y + (i % ROWS) * ROW_H;
-        uint16_t c = op_color(p->lines[i].op);
+        int in = block[i] >= 0 && op != OP_REPEAT ? BLOCK_IN : 0;
+        uint16_t c = op_color(op);
 
         line_text(&p->lines[i], buf);
         if (live && i == A.hot_line) {
             int bad = A.state == S_DONE && A.world.status == ST_FAIL;
-            gfx_rect(x - 2, y, COL_W - 2, ROW_H - 1,
+            gfx_rect(x + in - 2, y, COL_W - in + 1, ROW_H - 1,
                      bad ? RGB(150, 40, 46) : RGB(190, 150, 30));
             c = bad ? C_WHITE : C_BLACK;
         } else if (i == A.err_line) {
-            gfx_rect(x - 2, y, COL_W - 2, ROW_H - 1, RGB(150, 40, 46));
+            gfx_rect(x + in - 2, y, COL_W - in + 1, ROW_H - 1, RGB(150, 40, 46));
+            c = C_WHITE;
+        } else if (i == A.if_line && A.state == S_EDIT) {
+            gfx_rect(x + in - 2, y, COL_W - in + 1, ROW_H - 1, RGB(92, 44, 80));
             c = C_WHITE;
         }
-        gfx_text(x + indent[i] * 5, y + 1, buf, c, 1);
+        if (op != OP_END)
+            gfx_text(x + in, y + 1, buf, c, 1);
+
+        /* the bracket that holds a REPEAT's lines */
+        if (op == OP_REPEAT) {
+            int n = p->lines[i].arg, dx = x + gfx_textw(buf, 1) + 5;
+            int done = live ? A.runner.iter[i] : 0;
+            gfx_rect(x + 1, y + 8, 2, 2, C_ORANGE);
+            if (n <= 9) { /* one dot per round, lit as they run */
+                for (int k = 0; k < n; k++)
+                    gfx_rect(dx + k * 5, y + 2, 3, 4,
+                             k < done ? C_YELLOW
+                                      : live ? RGB(96, 62, 34) : RGB(170, 104, 44));
+            } else if (live && done) {
+                snprintf(buf, sizeof buf, "%d/%d", done, n);
+                gfx_text(dx, y + 1, buf, C_YELLOW, 1);
+            }
+        } else if (op == OP_END) {
+            gfx_rect(x + 1, y, 2, 4, C_ORANGE);
+            gfx_rect(x + 1, y + 3, 9, 2, C_ORANGE);
+        } else if (block[i] >= 0) {
+            gfx_rect(x + 1, y, 2, ROW_H, C_ORANGE);
+        }
     }
     if (A.state == S_EDIT) {
         if (p->n == 0) {
@@ -807,13 +1095,15 @@ static void draw_program(void)
             gfx_text(14, PROG_Y + 11, "PRESS A KEY BELOW TO ADD A COMMAND.",
                      C_DIM, 1);
         }
-        if ((A.frame / 8) & 1) {
+        if (((A.frame / 8) & 1) && A.if_line < 0) {
             /* cursor: where the next command will be inserted */
             int i = A.cursor < MAX_LINES ? A.cursor : MAX_LINES - 1;
-            int x = (i / ROWS) * COL_W + 1, y = PROG_Y + (i % ROWS) * ROW_H;
+            int in = block_at_cursor() >= 0 ? BLOCK_IN - 2 : 0;
+            int x = (i / ROWS) * COL_W + 1 + in,
+                y = PROG_Y + (i % ROWS) * ROW_H;
             if (A.cursor >= MAX_LINES)
                 y += ROW_H;
-            gfx_rect(x, y - 1, COL_W - 2, 1, C_YELLOW);
+            gfx_rect(x, y - 1, COL_W - 4 - in, 1, C_YELLOW);
             gfx_rect(x, y - 2, 2, 3, C_YELLOW);
         }
     }
@@ -823,12 +1113,9 @@ static const struct { char key; const char *word; const char *what; } key_info[]
     { 'F', "FORWARD", "WALK 1 TILE" },
     { 'J', "JUMP", "LEAP 2 TILES" },
     { 'D', "DUCK", "SLIDE UNDER" },
-    { 'A', "ATTACK", "HIT A GUARD" },
-    { 'R', "REPEAT", "DO IT 2-9 TIMES" },
-    { 'P', "IF PIT", "PIT IS NEXT?" },
-    { 'B', "IF BLADE", "BLADE IS NEXT?" },
-    { 'G', "IF GUARD", "GUARD IS NEXT?" },
-    { 'E', "ELSE", "IF NOT, DO THIS" },
+    { 'A', "ATTACK", "HIT WHAT IS NEXT" },
+    { 'R', "REPEAT", "DO IT AGAIN" },
+    { 'I', "IF", "ONLY IF PIP SEES IT" },
 };
 #define N_KEYS ((int)(sizeof key_info / sizeof key_info[0]))
 
@@ -840,38 +1127,73 @@ static int keycap(int x, int y, const char *label, uint16_t bg)
     return x + w;
 }
 
+/* A key and its word. The key's own letter is not printed twice. */
+static int key_word(int x, int y, char key, const char *word)
+{
+    char cap[2] = { key, 0 };
+    x = keycap(x, y, cap, C_YELLOW) + 2;
+    if (word[0] == key)
+        word++;
+    else
+        x += 2;
+    gfx_text(x, y + 1, word, C_TEXT, 1);
+    return x + gfx_textw(word, 1) + 6;
+}
+
 static void draw_hints(void)
 {
     int x = 2, y = HINT_Y;
     const char *keys = def()->keys;
-    int few = strlen(keys) <= 4;
+    int in_block = A.state == S_EDIT && block_at_cursor() >= 0;
 
     gfx_rect(0, HINT_Y - 1, SW, SH - HINT_Y + 1, RGB(44, 46, 74));
     if (A.state == S_RUN) {
         gfx_text(4, y + 1, "RUNNING YOUR CODE...   ESC: STOP", C_DIM, 1);
         return;
     }
-    if (A.state == S_DONE)
+    if (A.state == S_DONE) {
+        if (A.world.status == ST_WIN && A.won_stars < 3 &&
+            A.done_anim > STAR_FIRST + 3 * STAR_STEP) {
+            char buf[56];
+            snprintf(buf, sizeof buf, "3 STARS: USE %d LINES.   ESC: TRY AGAIN",
+                     def()->par);
+            gfx_text(4, y + 1, buf, C_TEXT, 1);
+        }
         return;
+    }
+    if (A.if_line >= 0) { /* filling in an IF */
+        int cond = IF_COND(prog()->lines[A.if_line].arg);
+        if (cond >= DG_COUNT) {
+            gfx_text(x + 2, y + 1, "IF WHAT?", C_PINK, 1);
+            x += gfx_textw("IF WHAT?", 1) + 10;
+            for (int d = 0; d < DG_COUNT; d++)
+                if (level_has(d))
+                    x = key_word(x, y, g_dangers[d].key, g_dangers[d].name);
+        } else {
+            gfx_text(x + 2, y + 1, "THEN DO?", C_PINK, 1);
+            x += gfx_textw("THEN DO?", 1) + 10;
+            for (int i = 0; i < 4; i++)
+                if (strchr(keys, key_info[i].key))
+                    x = key_word(x, y, key_info[i].key, key_info[i].word);
+        }
+        return;
+    }
     for (int i = 0; i < N_KEYS; i++) {
-        char cap[2] = { key_info[i].key, 0 };
         if (!strchr(keys, key_info[i].key))
             continue;
-        x = keycap(x, y, cap, C_YELLOW) + 2;
-        if (few) {
-            gfx_text(x, y + 1, key_info[i].word + 1, C_TEXT, 1);
-            x += gfx_textw(key_info[i].word + 1, 1) + 6;
+        if (in_block) { /* short keys make room for the SPACE hint */
+            char cap[2] = { key_info[i].key, 0 };
+            if (key_info[i].key != 'R')
+                x = keycap(x, y, cap, C_YELLOW) + 3;
         } else {
-            x += 1;
+            x = key_word(x, y, key_info[i].key, key_info[i].word);
         }
     }
-    x = SW - 2 - (gfx_textw("ENTER", 1) + 4) - 4 - gfx_textw("RUN", 1) -
-        (few ? 0 : gfx_textw("H HELP ", 1) + 12);
-    if (!few) {
-        x = keycap(x, y, "H", C_CYAN) + 3;
-        gfx_text(x, y + 1, "HELP", C_TEXT, 1);
-        x += gfx_textw("HELP", 1) + 8;
+    if (in_block) {
+        x = keycap(x + 4, y, "SPACE", C_ORANGE) + 3;
+        gfx_text(x, y + 1, "DONE REPEATING", C_TEXT, 1);
     }
+    x = SW - 2 - (gfx_textw("ENTER", 1) + 4) - 3 - gfx_textw("RUN", 1);
     x = keycap(x, y, "ENTER", C_GREEN) + 3;
     gfx_text(x, y + 1, "RUN", C_TEXT, 1);
 }
@@ -881,7 +1203,7 @@ static void draw_help(void)
     static const char *const edit[][2] = {
         { "ENTER", "RUN THE CODE" },  { "DEL", "ERASE A LINE" },
         { "ARROWS", "MOVE CURSOR" },   { "FN", "+ F Z X C = ARROWS" },
-        { "2-9", "REPEAT COUNT" },    { "X", "END (CLOSE A BLOCK)" },
+        { "1-9", "HOW MANY REPEATS" }, { "SPACE", "FINISH A REPEAT" },
         { "ESC", "LEVEL MENU" },
     };
     int y = 16;
@@ -894,40 +1216,63 @@ static void draw_help(void)
         int have = strchr(def()->keys, key_info[i].key) != 0;
         keycap(6, y, cap, have ? C_YELLOW : C_DIM);
         gfx_text(20, y + 1, key_info[i].word, have ? C_TEXT : C_DIM, 1);
-        gfx_text(74, y + 1, have ? key_info[i].what : "LOCKED", C_DIM, 1);
+        gfx_text(70, y + 1, have ? key_info[i].what : "LOCKED", C_DIM, 1);
         y += 12;
     }
+    gfx_text(6, y + 6, "JUMP: PITS, FIRE", C_DIM, 1);
+    gfx_text(6, y + 16, "DUCK: BLADES, BEAMS", C_DIM, 1);
+    gfx_text(6, y + 26, "ATTACK: GUARDS, CRATES", C_DIM, 1);
     y = 16;
     for (unsigned i = 0; i < sizeof edit / sizeof edit[0]; i++) {
         int x = keycap(176, y, edit[i][0], C_CYAN);
         gfx_text(x + 4, y + 1, edit[i][1], C_TEXT, 1);
         y += 12;
     }
-    gfx_text(176, 108, "CODE RUNS TOP TO", C_DIM, 1);
-    gfx_text(176, 118, "BOTTOM, ONE MOVE", C_DIM, 1);
-    gfx_text(176, 128, "AT A TIME.", C_DIM, 1);
+    gfx_text(176, 108, "FEWER LINES EARN", C_DIM, 1);
+    gfx_text(176, 118, "MORE STARS.", C_DIM, 1);
     gfx_text_center(SW / 2, 158, "PRESS ANY KEY TO GO BACK", C_GREEN, 1);
 }
+
+static const char *const world_names[] = {
+    "ONE STEP AT A TIME", "PICK THE RIGHT MOVE", "PLAN AHEAD",
+    "DO IT AGAIN",        "FIND THE PATTERN",    "LOOK, THEN DECIDE",
+};
 
 static void draw_title(void)
 {
     char buf[64];
+    int world = A.pick / WORLD_SIZE, total = 0, x;
+
+    for (int i = 0; i < g_level_count; i++)
+        total += A.stars[i];
 
     gfx_clear(RGB(22, 24, 42));
-    gfx_text_center(SW / 2, 12, "DUNGEON CODER", C_YELLOW, 3);
-    gfx_text_center(SW / 2, 40, "WRITE THE CODE. ESCAPE THE DUNGEON.", C_TEXT,
+    gfx_text_center(SW / 2, 8, "DUNGEON CODER", C_YELLOW, 3);
+    gfx_text_center(SW / 2, 35, "WRITE THE CODE. ESCAPE THE DUNGEON.", C_TEXT,
                     1);
-    gfx_rect(0, 96, SW, 2, RGB(138, 132, 152));
-    gfx_rect(0, 98, SW, 10, RGB(92, 86, 106));
-    draw_ghost(84, 96, A.frame, 0);
-    draw_hero(150, 96, P_RUN, (A.frame / 5) & 1, 0);
-    draw_guard(236, 96, 1, 0, 0);
+    gfx_rect(0, 80, SW, 2, RGB(138, 132, 152));
+    gfx_rect(0, 82, SW, 8, RGB(92, 86, 106));
+    draw_ghost(84, 80, A.frame, 0);
+    draw_hero(150, 80, P_RUN, (A.frame / 5) & 1, 0);
+    draw_guard(236, 80, 1, 0, 0);
+
+    snprintf(buf, sizeof buf, "WORLD %d: %s", world + 1,
+             world < (int)(sizeof world_names / sizeof world_names[0])
+                 ? world_names[world] : "");
+    gfx_text_center(SW / 2, 97, buf, C_CYAN, 1);
     snprintf(buf, sizeof buf, "%sLEVEL %d: %s%s", A.pick > 0 ? "< " : "  ",
-             A.pick + 1, g_levels[A.pick].name,
+             A.pick % WORLD_SIZE + 1, g_levels[A.pick].name,
              A.pick < A.unlocked ? " >" : "  ");
-    gfx_text_center(SW / 2, 120, buf, C_WHITE, 1);
-    gfx_text_center(SW / 2, 140, "ENTER: PLAY", C_GREEN, 1);
-    gfx_text_center(SW / 2, 154, "LEFT, RIGHT: PICK A LEVEL    ESC: QUIT", C_DIM, 1);
+    gfx_text_center(SW / 2, 110, buf, C_WHITE, 1);
+    for (int i = 0; i < 3; i++)
+        draw_star(star_small, SW / 2 + (i - 1) * 10, 126, 1,
+                  i < A.stars[A.pick] ? C_YELLOW : RGB(64, 66, 98));
+    gfx_text_center(SW / 2, 137, "ENTER: PLAY", C_GREEN, 1);
+    gfx_text(4, 157, "LEFT, RIGHT: PICK A LEVEL   ESC: QUIT", C_DIM, 1);
+    snprintf(buf, sizeof buf, "%d/%d", total, g_level_count * 3);
+    x = SW - 4 - gfx_textw(buf, 1);
+    gfx_text(x, 157, buf, C_YELLOW, 1);
+    draw_star(star_small, x - 7, 160, 1, C_YELLOW);
 }
 
 static void draw_intro(void)
@@ -937,7 +1282,8 @@ static void draw_intro(void)
 
     draw_scene();
     gfx_rect(0, SCENE_H, SW, SH - SCENE_H, C_PANEL);
-    snprintf(buf, sizeof buf, "LEVEL %d", A.level + 1);
+    snprintf(buf, sizeof buf, "LEVEL %d-%d", A.level / WORLD_SIZE + 1,
+             A.level % WORLD_SIZE + 1);
     gfx_text(8, 94, buf, C_DIM, 1);
     gfx_text(8 + gfx_textw(buf, 1) + 10, 94, d->name, C_YELLOW, 1);
     for (int i = 0; i < 3; i++)
@@ -948,13 +1294,22 @@ static void draw_intro(void)
 
 static void draw_finish(void)
 {
+    char buf[40];
+    int total = 0;
+
+    for (int i = 0; i < g_level_count; i++)
+        total += A.stars[i];
     gfx_clear(RGB(22, 24, 42));
     gfx_text_center(SW / 2, 20, "YOU ESCAPED!", C_YELLOW, 3);
     draw_hero(SW / 2, 92 - ((A.frame / 6) & 1) * 3, P_CHEER, 0, 0);
-    gfx_text_center(SW / 2, 108, "PIP IS FREE, AND YOU CAN CODE:", C_TEXT, 1);
-    gfx_text_center(SW / 2, 122, "SEQUENCES, LOOPS AND IF-ELSE.", C_CYAN, 1);
-    gfx_text_center(SW / 2, 150, "PRESS ANY KEY", C_GREEN, 1);
+    gfx_text_center(SW / 2, 104, "PIP IS FREE, AND YOU CAN CODE:", C_TEXT, 1);
+    gfx_text_center(SW / 2, 116, "STEPS, LOOPS AND IFS.", C_CYAN, 1);
+    snprintf(buf, sizeof buf, "YOU HAVE %d OF %d STARS.", total,
+             g_level_count * 3);
+    gfx_text_center(SW / 2, 132, buf, C_YELLOW, 1);
+    gfx_text_center(SW / 2, 152, "PRESS ANY KEY", C_GREEN, 1);
 }
+
 
 /* Colour bars plus the screen format, to check the display is driven
  * correctly (run with: cardpop --test). */
@@ -1004,7 +1359,7 @@ void app_init(int test_screen)
 {
     memset(&A, 0, sizeof A);
     A.running = 1;
-    A.err_line = -1;
+    A.err_line = A.if_line = A.digit_line = -1;
     A.seed = 12345u;
     load_progress();
     A.pick = A.unlocked;

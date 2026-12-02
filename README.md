@@ -7,31 +7,42 @@ you write a small program, press Enter, and watch Pip carry it out.
 
 Each command is one key press, and the whole word appears in the code:
 
-| Key | Command    | What it does                                   |
-|-----|------------|------------------------------------------------|
-| `F` | `FORWARD`  | Walk 1 tile                                    |
-| `J` | `JUMP`     | Leap 2 tiles (over a spike pit)                |
-| `D` | `DUCK`     | Slide 1 tile, low (under hanging blades)       |
-| `A` | `ATTACK`   | Hit the guard in the next tile                 |
-| `R` | `REPEAT n` | Run a block 2–9 times (press a number to set)  |
-| `P` | `IF PIT`   | Run a block only if a pit is next              |
-| `B` | `IF BLADE` | Run a block only if a blade is next            |
-| `G` | `IF GUARD` | Run a block only if a guard is next            |
-| `E` | `ELSE`     | The other branch of an `IF`                    |
-| `X` | `END`      | Close a block (added for you automatically)    |
+| Key | Command    | What it does                                        |
+|-----|------------|-----------------------------------------------------|
+| `F` | `FORWARD`  | Walk 1 tile                                         |
+| `J` | `JUMP`     | Leap 2 tiles (over a spike pit or a fire)           |
+| `D` | `DUCK`     | Slide 1 tile, low (under a blade or a beam)         |
+| `A` | `ATTACK`   | Hit the guard or smash the crate in the next tile   |
+| `R` | `REPEAT n` | Run the lines in its bracket n times                |
+| `I` | `IF`       | Then pick a danger and a move: `IF PIT: JUMP`       |
+
+A `REPEAT` draws a bracket around its lines. Press a number to say how many
+times (type `1` then `5` for 15) and `Space` when you are done repeating; the
+dots beside it light up as the rounds run. An `IF` is always one line: press
+`I`, then a danger, then the move to make when Pip sees that danger ahead.
 
 Other keys: `Enter` run, `Del` erase a line, arrows move the cursor (on the
 CardputerZero: `Fn` + `F` `Z` `X` `C`), `H` help, `Esc` back to the level menu.
 
 Fall in a pit, walk into a blade or get caught by a guard, and the run stops
 so you can fix the code. And don't dawdle: if the code runs out before the
-door, the ghost trundles in and scares Pip stiff. On later levels the ghost
+door, the ghost trundles in and scares Pip stiff. On some levels the ghost
 chases from the start, so wasted moves get you caught.
 
-The 12 levels introduce one idea at a time: sequences, then `REPEAT` loops
-(levels with a line limit), then a ghost that punishes wasted moves, then
-`IF`/`ELSE`, and finally halls that reshuffle on every run, so only code that
-looks ahead and decides can win.
+Any code that reaches the door clears the level. Shorter code earns more
+stars, up to three.
+
+There are 30 levels in six worlds of five, one idea per world:
+
+1. Put steps in order
+2. Pick the right move for each danger
+3. Plan a longer run, with the ghost behind you
+4. `REPEAT` one thing
+5. `REPEAT` a pattern
+6. `IF`, ending in halls that reshuffle on every run
+
+The first version of the game (12 levels, `IF`/`ELSE` blocks) is kept as the
+tag `v1-classic`: `git checkout v1-classic && make && sudo make install`.
 
 ## Build and run on the CardputerZero
 
