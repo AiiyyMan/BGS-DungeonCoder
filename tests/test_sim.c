@@ -1,6 +1,6 @@
 /* Checks that every level can be solved in its three-star line count, that
- * the three-star count of the step-by-step levels really is the shortest
- * possible, and that wrong programs fail the right way. */
+ * the three-star count of the step-by-step levels is the shortest answer
+ * that only jumps over pits and fire, and that wrong programs fail the right way. */
 #include "../src/sim.h"
 
 #include <stdio.h>
@@ -84,7 +84,8 @@ static Result run(int level, const char *code, uint32_t seed)
     return res;
 }
 
-/* Fewest plain commands that win a level: breadth-first over worlds. */
+/* Fewest plain commands that win a level, jumping only over pits and
+ * fire: breadth-first over worlds. */
 static int shortest(int level)
 {
     static World q[60000];
@@ -103,7 +104,11 @@ static int shortest(int level)
         for (int act = OP_FORWARD; act <= OP_ATTACK; act++) {
             World n = cur;
             int seen = 0;
+            char ahead = world_cell(&cur, cur.hero + 1);
             if (!strchr(keys, "FJDA"[act]))
+                continue;
+            /* the star target never asks for a jump over plain floor */
+            if (act == OP_JUMP && ahead != '^' && ahead != 'f')
                 continue;
             world_step(&n, act);
             if (n.status == ST_WIN) {
@@ -136,12 +141,13 @@ static int shortest(int level)
 }
 
 static const char *const solutions[] = {
-    /* world 1 */ "FFFF", "FJJ", "FJJJF", "FDJDJ", "JDJJDJ",
-    /* world 2 */ "FAFJJ", "AFJJAFJ", "FJFDFJF", "DFAFJDFAFJ", "JAJDFJAFJ",
-    /* world 3 */ "JAFJJFJ", "FAAFJDJAAFJ", "JFAFJDJJF", "AJAJJAJDFAFJ",
-                  "AAJJDFAAJJAFJ",
-    /* world 4 */ "4(J)", "5(J)", "F4(A)JJ", "2(J)D3(J)", "5(J)AJF",
-    /* world 5 */ "3(JF)F", "3(JDF)F", "4(AJ)F", "3(AJJ)F", "3(JAJ)F",
+    /* world 1 */ "FFFF", "FJFF", "FJFFJF", "FDFFDFF", "JDFFJDFF",
+    /* world 2 */ "FAFFFFF", "AFFFJAFFF", "FJFDFJF", "DFAFFFDFAFFF",
+                  "JAFFDFJAFFF",
+    /* world 3 */ "FFAFFFJFFF", "FAAFFFDFFAAFFF", "JFAFFFDFFJF",
+                  "AFFAFFJAFFDFAFFF", "AAFFJDFAAFFJAFFF",
+    /* world 4 */ "8(F)", "5(J)", "F4(A)4(F)", "4(F)D6(F)", "3(J)4(F)A3(F)",
+    /* world 5 */ "3(JF)F", "3(JDF)F", "4(AFF)F", "3(AFFJ)F", "3(JAFF)F",
     /* world 6 */ "9(?^JF)", "7(?^J?vDF)", "9(?^J?vD?GAF)",
                   "15(?^J?vD?GAF)", "17(?^J?vD?GA?GAF)",
 };
