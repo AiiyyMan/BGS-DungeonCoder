@@ -1,7 +1,7 @@
 /* Test driver: plays a scripted list of keys and saves screenshots.
- *   CARDPOP_SCRIPT  keys to press. Special characters:
+ *   DUNGEONCODER_SCRIPT  keys to press. Special characters:
  *                   $ Enter   < Delete   # Esc   _ wait 10 frames   @ screenshot
- *   CARDPOP_OUT     directory for shot_NN.ppm files (default ".") */
+ *   DUNGEONCODER_OUT     directory for shot_NN.ppm files (default ".") */
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -13,7 +13,7 @@ static int frame, wait_frames, want_shot, shots, sent_this_frame;
 
 int plat_init(void)
 {
-    const char *s = getenv("CARDPOP_SCRIPT");
+    const char *s = getenv("DUNGEONCODER_SCRIPT");
     if (s)
         script = s;
     return 0;
@@ -50,7 +50,7 @@ void plat_present(const uint16_t *fb)
         wait_frames--;
     if (want_shot) {
         char path[512];
-        const char *dir = getenv("CARDPOP_OUT");
+        const char *dir = getenv("DUNGEONCODER_OUT");
         FILE *f;
         snprintf(path, sizeof path, "%s/shot_%02d.ppm", dir ? dir : ".",
                  shots++);

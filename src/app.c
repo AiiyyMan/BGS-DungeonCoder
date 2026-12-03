@@ -68,11 +68,11 @@ static struct {
 static const char *save_path(void)
 {
     static char path[512];
-    const char *e = getenv("CARDPOP_SAVE");
+    const char *e = getenv("DUNGEONCODER_SAVE");
     if (e)
         return e;
     e = getenv("HOME");
-    snprintf(path, sizeof path, "%s/.cardpop_save", e ? e : ".");
+    snprintf(path, sizeof path, "%s/.dungeoncoder_save", e ? e : ".");
     return path;
 }
 
@@ -103,7 +103,7 @@ static void load_progress(void)
             v = 0;
         fclose(f);
     }
-    if (getenv("CARDPOP_UNLOCK_ALL"))
+    if (getenv("DUNGEONCODER_UNLOCK_ALL"))
         v = g_level_count - 1;
     if (v < 0)
         v = 0;
@@ -1355,7 +1355,7 @@ static void draw_finish(void)
 
 
 /* Colour bars plus the screen format, to check the display is driven
- * correctly (run with: cardpop --test). */
+ * correctly (run with: dungeoncoder --test). */
 static void draw_test(void)
 {
     static const struct { const char *name; uint16_t c; } bars[] = {

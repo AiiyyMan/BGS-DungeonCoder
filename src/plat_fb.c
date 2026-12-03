@@ -1,8 +1,8 @@
 /* CardputerZero / Raspberry Pi backend: draws straight to the Linux
  * framebuffer and reads the keyboard through evdev. No libraries needed.
- *   CARDPOP_FB   framebuffer device (default: the LCD, found the same way
+ *   DUNGEONCODER_FB   framebuffer device (default: the LCD, found the same way
  *                the stock launcher finds it)
- *   CARDPOP_KBD  keyboard event device (default: every keyboard found)
+ *   DUNGEONCODER_KBD  keyboard event device (default: every keyboard found)
  *
  * When started from the stock launcher's app list, the launcher stops
  * drawing and hands us the screen, but keeps listening for a long press of
@@ -49,7 +49,7 @@ static const char *find_lcd(void)
     const char *e;
     FILE *f;
 
-    if ((e = getenv("CARDPOP_FB")) && *e)
+    if ((e = getenv("DUNGEONCODER_FB")) && *e)
         return e;
     if ((e = getenv("APPLAUNCH_LINUX_FBDEV_DEVICE")) && *e)
         return e; /* set by the launcher for the apps it starts */
@@ -136,7 +136,7 @@ static void add_keyboard(const char *path)
 
 static void find_keyboards(void)
 {
-    const char *one = getenv("CARDPOP_KBD");
+    const char *one = getenv("DUNGEONCODER_KBD");
     DIR *d;
     struct dirent *e;
 

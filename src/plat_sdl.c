@@ -1,5 +1,5 @@
 /* Desktop preview backend (SDL2), for trying the game on a PC or Mac.
- *   CARDPOP_SCALE  window zoom (default 3) */
+ *   DUNGEONCODER_SCALE  window zoom (default 3) */
 #include <SDL.h>
 #include <stdlib.h>
 
@@ -13,7 +13,7 @@ static Uint32 next_frame;
 
 int plat_init(void)
 {
-    const char *e = getenv("CARDPOP_SCALE");
+    const char *e = getenv("DUNGEONCODER_SCALE");
     int scale = e ? atoi(e) : 3;
 
     if (scale < 1)

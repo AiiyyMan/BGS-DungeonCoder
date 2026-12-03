@@ -1,4 +1,4 @@
-"""Draws the launcher icon (assets/cardpop_100.png): Pip, mid-stride.
+"""Draws the launcher icon (assets/dungeoncoder_100.png): Pip, mid-stride.
 Run from the repository root: python3 assets/make_icon.py"""
 from PIL import Image
 
@@ -42,4 +42,4 @@ for y, row in enumerate(rows):
                 for px in range(CELL):
                     img.putpixel((ox + x * CELL + px, oy + y * CELL + py),
                                  COLORS[ch] + (255,))
-img.save("assets/cardpop_100.png")
+img.save("assets/dungeoncoder_100.png")

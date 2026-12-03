@@ -1,6 +1,6 @@
-cardpop
-cardpop-sdl
-cardpop-headless
+dungeoncoder
+dungeoncoder-sdl
+dungeoncoder-headless
 test_sim
 *.o
 *.ppm

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Dungeon Coder
+Exec=/usr/share/APPLaunch/bin/dungeoncoder
+Terminal=false
+Icon=share/images/dungeoncoder_100.png
+Type=Application

@@ -13,18 +13,18 @@ CORE    := src/sim.c src/levels.c
 GAME    := src/main.c src/app.c src/gfx.c $(CORE)
 HEADERS := $(wildcard src/*.h)
 
-all: cardpop
+all: dungeoncoder
 
-cardpop: $(GAME) src/plat_fb.c $(HEADERS)
+dungeoncoder: $(GAME) src/plat_fb.c $(HEADERS)
 	$(CC) $(CFLAGS) -o $@ $(GAME) src/plat_fb.c -lm
 
-sdl: cardpop-sdl
-cardpop-sdl: $(GAME) src/plat_sdl.c $(HEADERS)
+sdl: dungeoncoder-sdl
+dungeoncoder-sdl: $(GAME) src/plat_sdl.c $(HEADERS)
 	$(CC) $(CFLAGS) $$(sdl2-config --cflags) -o $@ $(GAME) src/plat_sdl.c \
 		$$(sdl2-config --libs) -lm
 
-headless: cardpop-headless
-cardpop-headless: $(GAME) src/plat_headless.c $(HEADERS)
+headless: dungeoncoder-headless
+dungeoncoder-headless: $(GAME) src/plat_headless.c $(HEADERS)
 	$(CC) $(CFLAGS) -o $@ $(GAME) src/plat_headless.c -lm
 
 test: test_sim
@@ -36,17 +36,20 @@ test_sim: tests/test_sim.c $(CORE) $(HEADERS)
 # gives an app started from there the whole screen.
 APPLAUNCH ?= /usr/share/APPLaunch
 
-install: cardpop
+install: dungeoncoder
 	install -d $(APPLAUNCH)/bin $(APPLAUNCH)/applications $(APPLAUNCH)/share/images
-	install -m 644 assets/cardpop_100.png $(APPLAUNCH)/share/images/cardpop_100.png
-	install -m 755 cardpop $(APPLAUNCH)/bin/cardpop
-	install -m 644 cardpop.desktop $(APPLAUNCH)/applications/cardpop.desktop
-
-uninstall:
+	install -m 644 assets/dungeoncoder_100.png $(APPLAUNCH)/share/images/dungeoncoder_100.png
+	install -m 755 dungeoncoder $(APPLAUNCH)/bin/dungeoncoder
+	install -m 644 dungeoncoder.desktop $(APPLAUNCH)/applications/dungeoncoder.desktop
+	@# The game was first installed under the name "cardpop": take that out.
 	$(RM) $(APPLAUNCH)/bin/cardpop $(APPLAUNCH)/applications/cardpop.desktop \
 		$(APPLAUNCH)/share/images/cardpop_100.png
 
+uninstall:
+	$(RM) $(APPLAUNCH)/bin/dungeoncoder $(APPLAUNCH)/applications/dungeoncoder.desktop \
+		$(APPLAUNCH)/share/images/dungeoncoder_100.png
+
 clean:
-	$(RM) cardpop cardpop-sdl cardpop-headless test_sim
+	$(RM) dungeoncoder dungeoncoder-sdl dungeoncoder-headless test_sim
 
 .PHONY: all sdl headless test clean install uninstall
