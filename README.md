@@ -16,8 +16,8 @@ Each command is one key press, and the whole word appears in the code:
 | `R` | `REPEAT n` | Run the lines in its bracket n times                |
 | `I` | `IF`       | Then pick a danger and a move: `IF PIT: JUMP`       |
 
-A `REPEAT` draws a bracket around its lines. Press a number to say how many
-times (type `1` then `5` for 15) and `Space` when you are done repeating; the
+A `REPEAT` draws a bracket around its lines. Press a number from 1 to 9 to say how
+many times and `Space` when you are done repeating; the
 dots beside it light up as the rounds run. An `IF` is always one line: press
 `I`, then a danger, then the move to make when Pip sees that danger ahead.
 

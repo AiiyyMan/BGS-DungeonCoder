@@ -13,13 +13,13 @@ enum {
     OP_JUMP,
     OP_DUCK,
     OP_ATTACK,
-    OP_REPEAT, /* arg = count 1..MAX_REPEAT */
+    OP_REPEAT, /* arg = count 1..9 */
     OP_IF,     /* arg = danger | action << 4, see IF_ macros */
     OP_END,    /* closes a REPEAT; drawn as the foot of its bracket */
     OP_COUNT
 };
 
-#define MAX_REPEAT 20
+#define MAX_REPEAT 9
 
 /* Dangers an IF can look for, in the order of g_dangers. */
 enum { DG_PIT, DG_FIRE, DG_BLADE, DG_BEAM, DG_GUARD, DG_CRATE, DG_COUNT };

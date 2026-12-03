@@ -149,7 +149,8 @@ static const char *const solutions[] = {
     /* world 4 */ "8(F)", "5(J)", "F4(A)4(F)", "4(F)D6(F)", "3(J)4(F)A3(F)",
     /* world 5 */ "3(JF)F", "3(JDF)F", "4(AFF)F", "3(AFFJ)F", "3(JAFF)F",
     /* world 6 */ "9(?^JF)", "7(?^J?vDF)", "9(?^J?vD?GAF)",
-                  "15(?^J?vD?GAF)", "17(?^J?vD?GA?GAF)",
+                  "9(?^J?vD?GAF)9(?^J?vD?GAF)",
+                  "9(?^J?vD?GA?GAF)9(?^J?vD?GA?GAF)",
 };
 
 int main(void)
@@ -208,7 +209,7 @@ int main(void)
         p.lines[0].arg = IF_ARG(DG_PIT, IF_UNSET);
         CHECK(runner_init(&r, &p, &err, &msg), "unfinished if");
     }
-    CHECK(run(15, "20(F)", 1).status == ST_WIN, "extra rounds are harmless");
+    CHECK(run(15, "9(F)", 1).status == ST_WIN, "extra rounds are harmless");
     {
         Program p = prog("F3(JF)A");
         int block[MAX_LINES];

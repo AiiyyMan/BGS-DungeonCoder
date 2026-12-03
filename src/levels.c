@@ -120,12 +120,12 @@ const LevelDef g_levels[] = {
       5, 1, 0, 0, 0, 0, 0 },
     { "SHIFTING HALL", "", "FJDARI",
       { "THIS HALL CHANGES EVERY RUN!", "ONLY IF CAN SAVE PIP NOW.",
-        "MORE THAN 9 TIMES? TYPE 1 THEN 5." },
-      5, 1, 0, 16, 2, 1, 1 },
+        "9 ROUNDS IS NOT ENOUGH: REPEAT TWICE." },
+      10, 1, 0, 16, 2, 1, 1 },
     { "THE FINAL RUN", "", "FJDARI",
       { "THE HALL SHIFTS. GUARDS NEED 2", "HITS. THE GHOST IS BACK.",
         "GOOD LUCK, CODER!" },
-      6, 2, 6, 18, 2, 1, 2 },
+      12, 2, 6, 18, 2, 1, 2 },
 };
 
 const int g_level_count = (int)(sizeof g_levels / sizeof g_levels[0]);

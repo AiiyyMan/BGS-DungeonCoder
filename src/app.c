@@ -47,7 +47,6 @@ static struct {
     Program progs[MAX_LEVELS];
     int cursor;
     int if_line;    /* the IF being filled in, or -1 */
-    int digit_line; /* the REPEAT whose count was just typed, or -1 */
     World world;
     Runner runner;
     int anim, done_anim, frame;
@@ -146,7 +145,7 @@ static void enter_edit(void)
 {
     A.state = S_EDIT;
     A.out_of_code = 0;
-    A.if_line = A.digit_line = -1;
+    A.if_line = -1;
     world_init(&A.world, def(), A.seed);
     if (A.cursor > prog()->n)
         A.cursor = prog()->n;
@@ -157,7 +156,7 @@ static void start_level(int level)
     A.level = level;
     A.cursor = prog()->n;
     A.err_line = -1;
-    A.if_line = A.digit_line = -1;
+    A.if_line = -1;
     A.msg_timer = 0;
     A.seed = A.seed * 31u + 17u + (uint32_t)A.frame;
     world_init(&A.world, def(), A.seed);
@@ -305,20 +304,15 @@ static void digit_key(int d)
             say("PUT THE CURSOR INSIDE A REPEAT FIRST.", C_DIM);
         return;
     }
-    /* a second digit right after the first makes 10 to 20 */
-    v = p->lines[b].arg * 10 + d;
-    if (A.digit_line != b || v > MAX_REPEAT)
-        v = d;
-    if (v < 1)
+    v = d;
+    if (v < 1 || v > MAX_REPEAT)
         return;
     p->lines[b].arg = (uint8_t)v;
-    A.digit_line = b;
 }
 
 static void edit_key(int k)
 {
     Program *p = prog();
-    int typed_line = A.digit_line;
 
     if (k >= 'a' && k <= 'z')
         k = k - 'a' + 'A';
@@ -326,7 +320,6 @@ static void edit_key(int k)
         if_key(k);
         return;
     }
-    A.digit_line = -1;
     switch (k) {
     case 'F': add_command(OP_FORWARD, 'F'); break;
     case 'J': add_command(OP_JUMP, 'J'); break;
@@ -367,7 +360,6 @@ static void edit_key(int k)
     case 'H': case '?': A.state = S_HELP; break;
     default:
         if (k >= '0' && k <= '9') {
-            A.digit_line = typed_line;
             digit_key(k - '0');
         }
         break;
@@ -1078,15 +1070,10 @@ static void draw_program(void)
             int n = p->lines[i].arg, dx = x + gfx_textw(buf, 1) + 5;
             int done = live ? A.runner.iter[i] : 0;
             gfx_rect(x + 1, y + 8, 2, 2, C_ORANGE);
-            if (n <= 9) { /* one dot per round, lit as they run */
-                for (int k = 0; k < n; k++)
-                    gfx_rect(dx + k * 5, y + 2, 3, 4,
-                             k < done ? C_YELLOW
-                                      : live ? RGB(96, 62, 34) : RGB(170, 104, 44));
-            } else if (live && done) {
-                snprintf(buf, sizeof buf, "%d/%d", done, n);
-                gfx_text(dx, y + 1, buf, C_YELLOW, 1);
-            }
+            for (int k = 0; k < n; k++) /* one dot per round, lit as they run */
+                gfx_rect(dx + k * 5, y + 2, 3, 4,
+                         k < done ? C_YELLOW
+                                  : live ? RGB(96, 62, 34) : RGB(170, 104, 44));
         } else if (op == OP_END) {
             gfx_rect(x + 1, y, 2, 4, C_ORANGE);
             gfx_rect(x + 1, y + 3, 9, 2, C_ORANGE);
@@ -1361,7 +1348,7 @@ void app_init(int test_screen)
 {
     memset(&A, 0, sizeof A);
     A.running = 1;
-    A.err_line = A.if_line = A.digit_line = -1;
+    A.err_line = A.if_line = -1;
     A.seed = 12345u;
     load_progress();
     A.pick = A.unlocked;
