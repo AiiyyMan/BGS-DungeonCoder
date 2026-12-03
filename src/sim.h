@@ -76,6 +76,11 @@ extern const LevelDef g_levels[];
 extern const int g_level_count;
 #define WORLD_SIZE 5 /* levels per world */
 
+/* g_hints[level][0] is a gentle hint, [1] a strong one; up to 4 lines. */
+extern const char *const g_hints[][2][4];
+extern const int g_hint_count;
+#define STRONG_HINT_TRIES 5
+
 /* 1 to 3 stars for clearing a level with this many lines. */
 int stars_for(const LevelDef *def, int lines);
 

@@ -22,7 +22,11 @@ dots beside it light up as the rounds run. An `IF` is always one line: press
 `I`, then a danger, then the move to make when Pip sees that danger ahead.
 
 Other keys: `Enter` run, `Del` erase a line, arrows move the cursor (on the
-CardputerZero: `Fn` + `F` `Z` `X` `C`), `H` help, `Esc` back to the level menu.
+CardputerZero: `Fn` + `F` `Z` `X` `C`), `H` hint, `Esc` back to the level menu.
+
+Hints grow with effort. Before a first try, `H` only says to have a go. After
+a try it asks a question that points at the idea. After five tries it gives
+a near walkthrough.
 
 Fall in a pit, walk into a blade or get caught by a guard, and the run stops
 so you can fix the code. And don't dawdle: if the code runs out before the

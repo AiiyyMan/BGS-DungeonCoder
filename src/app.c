@@ -25,7 +25,7 @@
 #define COL_W 106
 #define HINT_Y 160
 
-enum { S_TITLE, S_INTRO, S_EDIT, S_RUN, S_DONE, S_HELP, S_FINISH, S_TEST };
+enum { S_TITLE, S_INTRO, S_EDIT, S_RUN, S_DONE, S_HELP, S_HINT, S_FINISH, S_TEST };
 enum { P_STAND, P_RUN, P_JUMP, P_DUCK, P_ATTACK, P_DOWN, P_CHEER, P_SCARED };
 
 #define C_BLACK RGB(0, 0, 0)
@@ -44,6 +44,7 @@ static struct {
     int state, running;
     int level, unlocked, pick;
     int stars[MAX_LEVELS]; /* best result per level, 0 = not cleared */
+    int tries[MAX_LEVELS]; /* runs so far per level, up to 9; picks the hint */
     Program progs[MAX_LEVELS];
     int cursor;
     int if_line;    /* the IF being filled in, or -1 */
@@ -75,7 +76,7 @@ static const char *save_path(void)
     return path;
 }
 
-/* "DC2", the highest unlocked level, then stars per level. A save from the
+/* "DC2", the highest unlocked level, stars per level, tries per level. A save from the
  * first version has no "DC2" and is ignored: its levels were different. */
 static void save_progress(void)
 {
@@ -86,16 +87,19 @@ static void save_progress(void)
     for (int i = 0; i < g_level_count; i++)
         fputc('0' + A.stars[i], f);
     fputc('\n', f);
+    for (int i = 0; i < g_level_count; i++)
+        fputc('0' + A.tries[i], f);
+    fputc('\n', f);
     fclose(f);
 }
 
 static void load_progress(void)
 {
     FILE *f = fopen(save_path(), "r");
-    char stars[MAX_LEVELS + 1] = "";
+    char stars[MAX_LEVELS + 1] = "", tries[MAX_LEVELS + 1] = "";
     int v = 0;
     if (f) {
-        if (fscanf(f, " DC2 %d %32s", &v, stars) < 1)
+        if (fscanf(f, " DC2 %d %32s %32s", &v, stars, tries) < 1)
             v = 0;
         fclose(f);
     }
@@ -109,6 +113,9 @@ static void load_progress(void)
     for (int i = 0; stars[i] && i < g_level_count; i++)
         if (stars[i] >= '1' && stars[i] <= '3')
             A.stars[i] = stars[i] - '0';
+    for (int i = 0; tries[i] && i < g_level_count; i++)
+        if (tries[i] >= '1' && tries[i] <= '9')
+            A.tries[i] = tries[i] - '0';
 }
 
 /* ---- helpers ---- */
@@ -170,7 +177,7 @@ static void start_run(void)
 
     A.err_line = -1;
     if (prog()->n == 0) {
-        say("ADD SOME COMMANDS FIRST! H: HELP", C_YELLOW);
+        say("ADD SOME COMMANDS FIRST!", C_YELLOW);
         return;
     }
     if (runner_init(&A.runner, prog(), &err, &msg)) {
@@ -186,6 +193,8 @@ static void start_run(void)
     A.out_of_code = 0;
     A.hot_line = -1;
     A.state = S_RUN;
+    if (A.tries[A.level] < 9 && ++A.tries[A.level] <= STRONG_HINT_TRIES)
+        save_progress(); /* the hint depends on how often they tried */
 }
 
 /* ---- editor ---- */
@@ -357,7 +366,8 @@ static void edit_key(int k)
         break;
     case K_ENTER: start_run(); break;
     case K_ESC: A.pick = A.level; A.state = S_TITLE; break;
-    case 'H': case '?': A.state = S_HELP; break;
+    case 'H': A.state = S_HINT; break;
+    case '?': A.state = S_HELP; break;
     default:
         if (k >= '0' && k <= '9') {
             digit_key(k - '0');
@@ -405,6 +415,11 @@ void app_key(int k)
             enter_edit();
         break;
     case S_DONE:
+        if ((k == 'h' || k == 'H') && A.world.status != ST_WIN) {
+            enter_edit();
+            A.state = S_HINT;
+            break;
+        }
         if (k != K_ENTER && k != K_ESC && k != ' ')
             break;
         if (A.world.status == ST_WIN && k != K_ESC) {
@@ -418,6 +433,9 @@ void app_key(int k)
         break;
     case S_HELP:
         A.state = S_EDIT;
+        break;
+    case S_HINT:
+        A.state = k == 'k' || k == 'K' ? S_HELP : S_EDIT;
         break;
     case S_FINISH:
         A.pick = A.level;
@@ -1137,6 +1155,7 @@ static void draw_hints(void)
     int x = 2, y = HINT_Y;
     const char *keys = def()->keys;
     int in_block = A.state == S_EDIT && block_at_cursor() >= 0;
+    int wide = 0;
 
     gfx_rect(0, HINT_Y - 1, SW, SH - HINT_Y + 1, RGB(44, 46, 74));
     if (A.state == S_RUN) {
@@ -1144,6 +1163,8 @@ static void draw_hints(void)
         return;
     }
     if (A.state == S_DONE) {
+        x = keycap(x, y, "H", C_CYAN) + 3;
+        gfx_text(x, y + 1, "HINT", C_TEXT, 1);
         return;
     }
     if (A.if_line >= 0) { /* filling in an IF */
@@ -1163,10 +1184,16 @@ static void draw_hints(void)
         }
         return;
     }
+    for (int i = 0; i < N_KEYS; i++) /* do the full words fit? */
+        if (strchr(keys, key_info[i].key))
+            wide += 18 + 6 * ((int)strlen(key_info[i].word) - 1);
     for (int i = 0; i < N_KEYS; i++) {
         if (!strchr(keys, key_info[i].key))
             continue;
-        if (in_block) { /* short keys make room for the SPACE hint */
+        if (wide > 222 && !in_block) { /* just the keys */
+            char cap[2] = { key_info[i].key, 0 };
+            x = keycap(x, y, cap, C_YELLOW) + 3;
+        } else if (in_block) { /* short keys make room for the SPACE hint */
             char cap[2] = { key_info[i].key, 0 };
             if (key_info[i].key != 'R')
                 x = keycap(x, y, cap, C_YELLOW) + 3;
@@ -1179,6 +1206,10 @@ static void draw_hints(void)
         gfx_text(x, y + 1, "DONE REPEATING", C_TEXT, 1);
     }
     x = SW - 2 - (gfx_textw("ENTER", 1) + 4) - 3 - gfx_textw("RUN", 1);
+    if (!in_block) {
+        int hx = keycap(x - 43, y, "H", C_CYAN) + 3;
+        gfx_text(hx, y + 1, "HINT", C_TEXT, 1);
+    }
     x = keycap(x, y, "ENTER", C_GREEN) + 3;
     gfx_text(x, y + 1, "RUN", C_TEXT, 1);
 }
@@ -1189,7 +1220,7 @@ static void draw_help(void)
         { "ENTER", "RUN THE CODE" },  { "DEL", "ERASE A LINE" },
         { "ARROWS", "MOVE CURSOR" },   { "FN", "+ F Z X C = ARROWS" },
         { "1-9", "HOW MANY REPEATS" }, { "SPACE", "FINISH A REPEAT" },
-        { "ESC", "LEVEL MENU" },
+        { "H", "HINT" },               { "ESC", "LEVEL MENU" },
     };
     int y = 16;
 
@@ -1213,8 +1244,8 @@ static void draw_help(void)
         gfx_text(x + 4, y + 1, edit[i][1], C_TEXT, 1);
         y += 12;
     }
-    gfx_text(176, 108, "FEWER LINES EARN", C_DIM, 1);
-    gfx_text(176, 118, "MORE STARS.", C_DIM, 1);
+    gfx_text(176, 118, "FEWER LINES EARN", C_DIM, 1);
+    gfx_text(176, 128, "MORE STARS.", C_DIM, 1);
     gfx_text_center(SW / 2, 158, "PRESS ANY KEY TO GO BACK", C_GREEN, 1);
 }
 
@@ -1277,6 +1308,33 @@ static void draw_intro(void)
         gfx_text(8, 156, "PRESS ANY KEY TO START CODING", C_GREEN, 1);
 }
 
+/* Hints grow with effort: none before a first try, a question after
+ * that, and close to a walkthrough after several tries. */
+static void draw_hint(void)
+{
+    static const char *const first[4] = {
+        "HAVE A GO FIRST!", "WRITE SOME CODE AND PRESS ENTER.",
+        "WATCH WHAT PIP DOES. IF HE GETS STUCK,", "COME BACK HERE FOR A HINT.",
+    };
+    int tries = A.tries[A.level];
+    int strong = tries >= STRONG_HINT_TRIES;
+    const char *const *text = !tries ? first : g_hints[A.level][strong];
+
+    draw_scene();
+    gfx_rect(0, SCENE_H, SW, SH - SCENE_H, C_PANEL);
+    gfx_rect(0, SCENE_H, SW, 11, RGB(30, 78, 96));
+    gfx_text(8, SCENE_H + 2, !tries ? "TRY IT FIRST" : strong ? "BIG HINT" : "HINT",
+             C_WHITE, 1);
+    for (int i = 0; i < 4; i++)
+        gfx_text(8, 104 + i * 11, text[i], i == 0 && !tries ? C_YELLOW : C_TEXT, 1);
+    if (tries && !strong)
+        gfx_text(8, 149, "STILL STUCK AFTER A FEW MORE TRIES? ASK AGAIN.",
+                 C_DIM, 1);
+    gfx_text(8, 160, "ANY KEY: BACK", C_GREEN, 1);
+    gfx_text(SW - 8 - gfx_textw("K: ALL THE KEYS", 1), 160, "K: ALL THE KEYS",
+             C_DIM, 1);
+}
+
 static void draw_finish(void)
 {
     char buf[40];
@@ -1330,6 +1388,7 @@ void app_render(void)
     case S_TITLE: draw_title(); break;
     case S_INTRO: draw_intro(); break;
     case S_HELP: draw_help(); break;
+    case S_HINT: draw_hint(); break;
     case S_FINISH: draw_finish(); break;
     default:
         draw_scene();

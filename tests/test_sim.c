@@ -158,6 +158,14 @@ int main(void)
     CHECK(g_level_count == (int)(sizeof solutions / sizeof solutions[0]),
           "need one solution per level");
     CHECK(g_level_count % WORLD_SIZE == 0, "levels come in whole worlds");
+    CHECK(g_hint_count == g_level_count, "need hints for every level");
+    for (int i = 0; i < g_hint_count; i++)
+        for (int t = 0; t < 2; t++) {
+            CHECK(g_hints[i][t][0][0], "level %d hint %d is empty", i + 1, t);
+            for (int k = 0; k < 4; k++)
+                CHECK(strlen(g_hints[i][t][k]) <= 50, "level %d hint too wide",
+                      i + 1);
+        }
 
     for (int i = 0; i < g_level_count; i++) {
         const LevelDef *d = &g_levels[i];
