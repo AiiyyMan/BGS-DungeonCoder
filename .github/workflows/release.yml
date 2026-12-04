@@ -1,0 +1,74 @@
+# Builds Dungeon Coder's .deb for the CardputerZero on every push. A push to
+# main with a new version in app-builder.json publishes it as a release,
+# which is where the Test Store's catalogue picks it up.
+
+name: Build and release
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Install tools
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y gcc-aarch64-linux-gnu file
+    - name: Tests
+      run: make test
+    - name: Package for the device
+      id: package
+      run: |
+        set -eu
+        version=$(python3 -c 'import json; print(json.load(open("app-builder.json"))["version"])')
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        make clean
+        make deb CC=aarch64-linux-gnu-gcc ARCH=arm64 VERSION="$version"
+        file dungeoncoder
+        dpkg-deb -I build/*.deb
+        dpkg-deb -c build/*.deb
+        (cd build && sha256sum *.deb > SHA256SUMS && cat SHA256SUMS)
+    - uses: actions/upload-artifact@v4
+      with:
+        name: dungeoncoder
+        path: |
+          build/*.deb
+          build/SHA256SUMS
+
+  release:
+    # One version per app: bump the version in app-builder.json to publish again.
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        name: dungeoncoder
+        path: out
+    - name: Publish the release if this version is new
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ needs.build.outputs.version }}
+      run: |
+        set -eu
+        tag="v$VERSION"
+        if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          echo "$tag is already published; bump the version in app-builder.json to publish again."
+          exit 0
+        fi
+        gh release create "$tag" out/*.deb out/SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+          --target "$GITHUB_SHA" --title "Dungeon Coder $VERSION" --notes "Built from $GITHUB_SHA."
