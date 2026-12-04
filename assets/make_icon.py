@@ -1,4 +1,5 @@
-"""Draws the launcher icon (assets/dungeoncoder_100.png): Pip, mid-stride.
+"""Draws the icons: assets/dungeoncoder_100.png for the launcher menu and
+store/icon.png (256x256) for the app store. Pip, mid-stride.
 Run from the repository root: python3 assets/make_icon.py"""
 from PIL import Image
 
@@ -30,16 +31,22 @@ COLORS = {
     "O": (245, 150, 50), "o": (200, 110, 30), "T": (30, 136, 130),
     "B": (104, 68, 44), "P": (98, 102, 150), "K": (150, 100, 64),
 }
-CELL = 4
 rows = ART.strip().split("\n")
-img = Image.new("RGBA", (100, 100), (0, 0, 0, 0))
-ox = (100 - len(rows[0]) * CELL) // 2
-oy = (100 - len(rows) * CELL) // 2
-for y, row in enumerate(rows):
-    for x, ch in enumerate(row):
-        if ch in COLORS:
-            for py in range(CELL):
-                for px in range(CELL):
-                    img.putpixel((ox + x * CELL + px, oy + y * CELL + py),
-                                 COLORS[ch] + (255,))
-img.save("assets/dungeoncoder_100.png")
+
+
+def draw(size, cell, path):
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    ox = (size - len(rows[0]) * cell) // 2
+    oy = (size - len(rows) * cell) // 2
+    for y, row in enumerate(rows):
+        for x, ch in enumerate(row):
+            if ch in COLORS:
+                for py in range(cell):
+                    for px in range(cell):
+                        img.putpixel((ox + x * cell + px, oy + y * cell + py),
+                                     COLORS[ch] + (255,))
+    img.save(path)
+
+
+draw(100, 4, "assets/dungeoncoder_100.png")
+draw(256, 12, "store/icon.png")

@@ -81,6 +81,33 @@ Settings (environment variables):
 If the colours look wrong, run `sudo ./dungeoncoder --test`: it shows colour bars
 and the pixel format the screen reports.
 
+## Installing with the Workshop
+
+Dungeon Coder is in the list of the
+[Workshop](https://github.com/AiiyyMan/cardputer-test-store), our own app
+store for the CardputerZero. Open the Workshop, choose Dungeon Coder and
+press `Enter`; it fetches, builds and installs the newest version.
+
+## Publishing to the CardputerZero app store
+
+The store listing is in `app-builder.json` (its `store` section), with the
+icon and screenshots in `store/`. `python3 assets/make_icon.py` redraws both
+icons.
+
+Build the package on the CardputerZero itself, so the program inside is made
+for its processor:
+
+    make deb                 # makes build/dungeoncoder_0.1.0_arm64.deb
+
+Then publish it with M5Stack's `czdev` tool, from this folder:
+
+    git clone https://github.com/CardputerZero/CardputerZero-AppBuilder ~/AppBuilder
+    ~/AppBuilder/czdev login     # once: shows a code to enter on github.com
+    ~/AppBuilder/czdev publish   # checks the package and opens a pull request
+
+For a new version, raise `version` in `app-builder.json` and `VERSION` in the
+Makefile together, then `make deb` and `czdev publish` again.
+
 ## Try it on a PC
 
 ```sh

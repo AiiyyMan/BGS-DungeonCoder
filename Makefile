@@ -5,6 +5,7 @@
 #   sudo make uninstall remove it again
 #   make test     run the game-rule tests
 #   make headless build the scripted screenshot driver
+#   make deb      build the app store package (build/dungeoncoder_VERSION_arm64.deb)
 
 CC      ?= cc
 CFLAGS  ?= -O2
@@ -49,7 +50,37 @@ uninstall:
 	$(RM) $(APPLAUNCH)/bin/dungeoncoder $(APPLAUNCH)/applications/dungeoncoder.desktop \
 		$(APPLAUNCH)/share/images/dungeoncoder_100.png
 
+# The app store installs this package. Build it on the CardputerZero itself,
+# so the program inside is made for its processor. VERSION must match
+# app-builder.json.
+VERSION ?= 0.1.0
+ARCH    ?= $(shell dpkg --print-architecture)
+PKG     := build/pkg
+
+deb: dungeoncoder
+	$(RM) -r $(PKG)
+	install -D -m 755 dungeoncoder $(PKG)/usr/share/APPLaunch/bin/dungeoncoder
+	install -D -m 644 assets/dungeoncoder_100.png \
+		$(PKG)/usr/share/APPLaunch/share/images/dungeoncoder_100.png
+	install -D -m 644 dungeoncoder.desktop \
+		$(PKG)/usr/share/APPLaunch/applications/dungeoncoder.desktop
+	mkdir -p $(PKG)/DEBIAN
+	printf '%s\n' \
+		'Package: dungeoncoder' \
+		'Version: $(VERSION)' \
+		'Architecture: $(ARCH)' \
+		'Maintainer: AiiyyMan <aiiyyman@users.noreply.github.com>' \
+		'Section: APPLaunch' \
+		'Priority: optional' \
+		'Homepage: https://github.com/AiiyyMan/BGS-DungeonCoder' \
+		'Description: Dungeon Coder, a first coding game for the CardputerZero' \
+		' Write a short program and watch Pip run it through the dungeon.' \
+		> $(PKG)/DEBIAN/control
+	dpkg-deb --root-owner-group -b $(PKG) build/dungeoncoder_$(VERSION)_$(ARCH).deb
+	$(RM) -r $(PKG)
+
 clean:
 	$(RM) dungeoncoder dungeoncoder-sdl dungeoncoder-headless test_sim
+	$(RM) -r build
 
-.PHONY: all sdl headless test clean install uninstall
+.PHONY: all sdl headless test clean install uninstall deb

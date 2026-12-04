@@ -4,3 +4,4 @@ dungeoncoder-headless
 test_sim
 *.o
 *.ppm
+build/

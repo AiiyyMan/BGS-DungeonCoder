@@ -1,0 +1,38 @@
+{
+  "package_name": "dungeoncoder",
+  "version": "0.1.0",
+  "app_name": "Dungeon Coder",
+  "bin_name": "dungeoncoder",
+  "description": "A first coding game: write the code, escape the dungeon",
+  "store": {
+    "summary": "A first coding game for kids: write a short program and watch Pip run it",
+    "description": "Dungeon Coder teaches the first ideas of programming. You write a short program, press Enter, and Pip the hero carries it out, one line at a time, past pits, blades, guards and a ghost.\n\nMade for children of about seven to ten. One key adds a whole word (F for FORWARD, J for JUMP), so there is very little typing. Thirty levels in six worlds each add one idea: steps in order, picking the right move, planning ahead, REPEAT, spotting a pattern, and IF.\n\nAny program that reaches the door wins; shorter programs earn more stars. A hint key gives a nudge after a first try and a fuller hint after five.\n\nEverything runs on the device. The game uses no network, microphone or camera.",
+    "categories": [
+      "Games",
+      "Education"
+    ],
+    "screenshots": [
+      "store/screenshots/1-title.png",
+      "store/screenshots/2-coding.png",
+      "store/screenshots/3-running.png",
+      "store/screenshots/4-stars.png"
+    ],
+    "icon": "store/icon.png",
+    "license": "MIT",
+    "source_repo": "https://github.com/AiiyyMan/BGS-DungeonCoder",
+    "author": {
+      "github": "AiiyyMan",
+      "display_name": "AiiyyMan"
+    },
+    "share_code": "DNGC",
+    "permissions": {
+      "camera": false,
+      "microphone": false,
+      "imu": false,
+      "network": false,
+      "additional_hardware": false,
+      "background_service": false,
+      "external_display": false
+    }
+  }
+}
