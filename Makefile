@@ -11,7 +11,7 @@ CC      ?= cc
 CFLAGS  ?= -O2
 CFLAGS  += -std=c11 -Wall -Wextra
 CORE    := src/sim.c src/levels.c
-GAME    := src/main.c src/app.c src/gfx.c $(CORE)
+GAME    := src/main.c src/app.c src/gfx.c src/sound.c $(CORE)
 HEADERS := $(wildcard src/*.h)
 
 all: dungeoncoder
@@ -54,7 +54,7 @@ uninstall:
 # device (make deb CC=aarch64-linux-gnu-gcc ARCH=arm64); built on the
 # CardputerZero itself, plain "make deb" works too. VERSION must match
 # app-builder.json.
-VERSION ?= 0.1.0
+VERSION ?= 0.2.0
 ARCH    ?= $(shell dpkg --print-architecture)
 PKG     := build/pkg
 
@@ -71,6 +71,7 @@ deb: dungeoncoder
 		'Version: $(VERSION)' \
 		'Architecture: $(ARCH)' \
 		'Maintainer: AiiyyMan <aiiyyman@users.noreply.github.com>' \
+		'Depends: alsa-utils' \
 		'Section: APPLaunch' \
 		'Priority: optional' \
 		'Homepage: https://github.com/AiiyyMan/BGS-DungeonCoder' \

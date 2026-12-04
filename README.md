@@ -75,11 +75,31 @@ Settings (environment variables):
 
 - `DUNGEONCODER_FB` — framebuffer device (default: the LCD, auto-detected)
 - `DUNGEONCODER_KBD` — keyboard event device (default: every keyboard found)
+- `DUNGEONCODER_SPEAKER` — ALSA playback device
 - `DUNGEONCODER_UNLOCK_ALL=1` — open every level
 - `DUNGEONCODER_SAVE` — progress file (default `~/.dungeoncoder_save`)
 
 If the colours look wrong, run `./dungeoncoder --test`: it shows colour bars
 and the pixel format the screen reports.
+
+## Sound
+
+Every effect and tune is made by the game itself when it starts, from three
+8-bit style voices: pulse, triangle and noise (`src/sound.c`). Each command
+has its own note, so typing a program plays a little tune; each star rings
+higher than the last. There is music on the title screen and while the code
+runs, and none while writing code. `M` on the title screen turns sound off
+or on, and the game remembers it.
+
+On the CardputerZero the game plays sound by running `aplay` (from
+`alsa-utils`, part of the stock system) and sending it samples down a pipe.
+If there is no sound:
+
+- look at `/tmp/dungeoncoder-sound.log` for what `aplay` said;
+- check the volume with `alsamixer`;
+- set `DUNGEONCODER_SPEAKER` to the right device, for example
+  `DUNGEONCODER_SPEAKER=plughw:1,0 ./dungeoncoder`. Otherwise the game tries
+  `default` and then the first four sound cards.
 
 ## Installing from the Test Store
 
@@ -132,6 +152,7 @@ rejected.
 
 - `src/sim.c` — the rules: program interpreter and dungeon simulation
 - `src/levels.c` — the levels
+- `src/sound.c` — the sound effects, the tunes and the mixer
 - `src/app.c` — screens, code editor, drawing
 - `src/gfx.c` — software renderer and font
 - `src/plat_fb.c` — CardputerZero backend (framebuffer + evdev)

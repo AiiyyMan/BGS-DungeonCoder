@@ -5,11 +5,19 @@
 
 #include "gfx.h"
 #include "plat.h"
+#include "sound.h"
 
 static SDL_Window *win;
 static SDL_Renderer *ren;
 static SDL_Texture *tex;
 static Uint32 next_frame;
+static SDL_AudioDeviceID speaker;
+
+static void fill_audio(void *user, Uint8 *stream, int len)
+{
+    (void)user;
+    snd_mix((int16_t *)stream, len / 2);
+}
 
 int plat_init(void)
 {
@@ -18,7 +26,7 @@ int plat_init(void)
 
     if (scale < 1)
         scale = 1;
-    if (SDL_Init(SDL_INIT_VIDEO)) {
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {
         SDL_Log("SDL_Init: %s", SDL_GetError());
         return -1;
     }
@@ -32,12 +40,26 @@ int plat_init(void)
         SDL_Log("SDL setup: %s", SDL_GetError());
         return -1;
     }
+    {
+        SDL_AudioSpec want;
+        SDL_zero(want);
+        want.freq = SND_RATE;
+        want.format = AUDIO_S16SYS;
+        want.channels = 1;
+        want.samples = 512;
+        want.callback = fill_audio;
+        speaker = SDL_OpenAudioDevice(NULL, 0, &want, NULL, 0);
+        if (speaker)
+            SDL_PauseAudioDevice(speaker, 0);
+    }
     next_frame = SDL_GetTicks();
     return 0;
 }
 
 void plat_shutdown(void)
 {
+    if (speaker)
+        SDL_CloseAudioDevice(speaker);
     SDL_DestroyTexture(tex);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);

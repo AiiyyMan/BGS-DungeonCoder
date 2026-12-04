@@ -9,6 +9,7 @@
 #include "gfx.h"
 #include "plat.h"
 #include "sim.h"
+#include "sound.h"
 
 
 #define MAX_LEVELS 32
@@ -76,7 +77,7 @@ static const char *save_path(void)
     return path;
 }
 
-/* "DC2", the highest unlocked level, stars per level, tries per level. A save from the
+/* "DC2", the highest unlocked level, stars per level, tries per level, sound on or off. A save from the
  * first version has no "DC2" and is ignored: its levels were different. */
 static void save_progress(void)
 {
@@ -89,17 +90,17 @@ static void save_progress(void)
     fputc('\n', f);
     for (int i = 0; i < g_level_count; i++)
         fputc('0' + A.tries[i], f);
-    fputc('\n', f);
+    fprintf(f, "\n%s\n", snd_muted() ? "QUIET" : "SOUND");
     fclose(f);
 }
 
 static void load_progress(void)
 {
     FILE *f = fopen(save_path(), "r");
-    char stars[MAX_LEVELS + 1] = "", tries[MAX_LEVELS + 1] = "";
+    char stars[MAX_LEVELS + 1] = "", tries[MAX_LEVELS + 1] = "", sound[8] = "";
     int v = 0;
     if (f) {
-        if (fscanf(f, " DC2 %d %32s %32s", &v, stars, tries) < 1)
+        if (fscanf(f, " DC2 %d %32s %32s %7s", &v, stars, tries, sound) < 1)
             v = 0;
         fclose(f);
     }
@@ -110,6 +111,7 @@ static void load_progress(void)
     if (v > g_level_count - 1)
         v = g_level_count - 1;
     A.unlocked = v;
+    snd_set_mute(!strcmp(sound, "QUIET"));
     for (int i = 0; stars[i] && i < g_level_count; i++)
         if (stars[i] >= '1' && stars[i] <= '3')
             A.stars[i] = stars[i] - '0';
@@ -178,12 +180,14 @@ static void start_run(void)
     A.err_line = -1;
     if (prog()->n == 0) {
         say("ADD SOME COMMANDS FIRST!", C_YELLOW);
+        snd_play(SND_CANT);
         return;
     }
     if (runner_init(&A.runner, prog(), &err, &msg)) {
         A.err_line = err;
         A.cursor = err + 1;
         say(msg, C_RED);
+        snd_play(SND_CANT);
         return;
     }
     A.seed = A.seed * 1103515245u + 12345u + (uint32_t)A.frame;
@@ -193,6 +197,7 @@ static void start_run(void)
     A.out_of_code = 0;
     A.hot_line = -1;
     A.state = S_RUN;
+    snd_play(SND_RUN_GO);
     if (A.tries[A.level] < 9 && ++A.tries[A.level] <= STRONG_HINT_TRIES)
         save_progress(); /* the hint depends on how often they tried */
 }
@@ -242,6 +247,7 @@ static void too_long(void)
     say(strchr(def()->keys, 'R') ? "THE PAGE IS FULL. TRY A REPEAT!"
                                  : "THE PAGE IS FULL. ERASE A LINE FIRST.",
         C_YELLOW);
+    snd_play(SND_CANT);
 }
 
 static void add_command(int op, char key)
@@ -249,11 +255,13 @@ static void add_command(int op, char key)
     A.err_line = -1;
     if (!strchr(def()->keys, key)) {
         say("THAT KEY UNLOCKS IN A LATER LEVEL.", C_DIM);
+        snd_play(SND_CANT);
         return;
     }
     if (op == OP_REPEAT) {
         if (block_at_cursor() >= 0) {
             say("PRESS SPACE TO FINISH THIS REPEAT FIRST.", C_YELLOW);
+            snd_play(SND_CANT);
             return;
         }
         if (prog()->n + 2 > MAX_LINES) {
@@ -265,13 +273,20 @@ static void add_command(int op, char key)
         insert_line(OP_END, 0);
         A.cursor--;
         say("PRESS A NUMBER: HOW MANY TIMES?", C_CYAN);
+        snd_play(SND_REPEAT_OPEN);
     } else if (op == OP_IF) {
-        if (insert_line(OP_IF, IF_ARG(IF_UNSET, IF_UNSET)))
+        if (insert_line(OP_IF, IF_ARG(IF_UNSET, IF_UNSET))) {
             A.if_line = A.cursor - 1;
-        else
+            snd_play(SND_REPEAT_OPEN);
+        } else {
             too_long();
+        }
     } else if (!insert_line(op, 0)) {
         too_long();
+    } else {
+        /* each command has its own note, so typing code makes a tune */
+        snd_play(op == OP_FORWARD ? SND_KEY_FORWARD : op == OP_JUMP ? SND_KEY_JUMP
+                 : op == OP_DUCK ? SND_KEY_DUCK : SND_KEY_ATTACK);
     }
 }
 
@@ -283,12 +298,14 @@ static void if_key(int k)
 
     if (k == K_BACK || k == K_ESC) {
         cancel_if();
+        snd_play(SND_ERASE);
         return;
     }
     if (cond >= DG_COUNT) {
         for (int d = 0; d < DG_COUNT; d++)
             if (k == g_dangers[d].key && level_has(d)) {
                 l->arg = IF_ARG(d, IF_UNSET);
+                snd_play(SND_KEY_FORWARD);
                 return;
             }
     } else {
@@ -297,10 +314,12 @@ static void if_key(int k)
         if (m && *m && strchr(def()->keys, k)) {
             l->arg = IF_ARG(cond, (int)(m - moves));
             A.if_line = -1;
+            snd_play(SND_IF_BUILT);
             return;
         }
     }
     say("PICK ONE OF THE YELLOW KEYS BELOW.", C_YELLOW);
+    snd_play(SND_CANT);
 }
 
 static void digit_key(int d)
@@ -317,6 +336,7 @@ static void digit_key(int d)
     if (v < 1 || v > MAX_REPEAT)
         return;
     p->lines[b].arg = (uint8_t)v;
+    snd_play(SND_KEY_JUMP);
 }
 
 static void edit_key(int k)
@@ -338,8 +358,10 @@ static void edit_key(int k)
     case 'I': add_command(OP_IF, 'I'); break;
     case ' ': {
         int b = block_at_cursor();
-        if (b >= 0)
+        if (b >= 0) {
             A.cursor = prog_end_of(p, b) + 1;
+            snd_play(SND_REPEAT_CLOSE);
+        }
         break;
     }
     case K_BACK:
@@ -354,6 +376,7 @@ static void edit_key(int k)
             } else {
                 remove_line(i);
             }
+            snd_play(SND_ERASE);
         }
         break;
     case K_UP: case ';': if (A.cursor > 0) A.cursor--; break;
@@ -396,7 +419,11 @@ void app_key(int k)
             A.pick--;
         else if ((k == K_RIGHT || k == '/') && A.pick < A.unlocked)
             A.pick++;
-        else if (k == K_ESC)
+        else if (k == 'm' || k == 'M') {
+            snd_set_mute(!snd_muted());
+            save_progress();
+            snd_play(SND_STAR_1);
+        } else if (k == K_ESC)
             A.running = 0;
         break;
     case S_INTRO:
@@ -446,11 +473,47 @@ void app_key(int k)
 
 /* ---- update ---- */
 
+#define STAR_FIRST 14 /* frames after the win before the first star */
+#define STAR_STEP 13  /* frames between stars */
+
+/* The sound of the move Pip just made, or of how it went wrong. */
+static void step_sound(void)
+{
+    const World *w = &A.world;
+
+    if (w->status == ST_FAIL) {
+        switch (w->fail) {
+        case FAIL_PIT: snd_play(SND_PIT_FALL); break;
+        case FAIL_FIRE: snd_play(SND_FIRE_OUCH); break;
+        case FAIL_GUARD: snd_play(SND_GUARD_CAUGHT); break;
+        case FAIL_GHOST: snd_play(SND_GHOST_CATCH); break;
+        default: snd_play(SND_BONK); break;
+        }
+        return;
+    }
+    switch (w->act) {
+    case OP_FORWARD: snd_play(SND_STEP); break;
+    case OP_JUMP: snd_play(SND_JUMP); break;
+    case OP_DUCK: snd_play(SND_DUCK); break;
+    case OP_ATTACK: {
+        char hit = w->cell[w->hero + 1];
+        snd_play(!w->swing_hit ? SND_SWING_MISS : hit == 'g' ? SND_GUARD_DOWN
+                 : hit == 'c' ? SND_CRATE_SMASH : SND_ATTACK_HIT);
+        break;
+    }
+    default: break;
+    }
+}
+
 void app_update(void)
 {
     A.frame++;
     if (A.msg_timer > 0)
         A.msg_timer--;
+    /* a tune on the title and while the code runs; quiet for thinking */
+    snd_music(A.state == S_TITLE || A.state == S_INTRO || A.state == S_FINISH
+                  ? SND_MUSIC_TITLE
+              : A.state == S_RUN && !A.out_of_code ? SND_MUSIC_RUNNING : -1);
 
     if (A.state == S_RUN && A.out_of_code) {
         /* the ghost glides up behind Pip and stops right at his back */
@@ -462,14 +525,19 @@ void app_update(void)
             A.world.fail = FAIL_GHOST;
             A.state = S_DONE;
             A.done_anim = 0;
+            snd_play(SND_GHOST_CATCH);
         }
     } else if (A.state == S_RUN) {
         if (A.anim > 0 && A.anim < TICK_FRAMES) {
             A.anim++; /* still showing the current move */
+            if (A.anim == TICK_FRAMES - 2 && A.world.act == OP_JUMP &&
+                A.world.status != ST_FAIL)
+                snd_play(SND_LAND);
         } else if (A.anim && A.world.status != ST_RUNNING) {
             A.state = S_DONE;
             A.done_anim = 0;
             if (A.world.status == ST_WIN) {
+                snd_play(SND_DOOR_OPEN);
                 A.won_stars = stars_for(def(), prog_lines(prog()));
                 if (A.won_stars > A.stars[A.level])
                     A.stars[A.level] = A.won_stars;
@@ -483,6 +551,7 @@ void app_update(void)
                 int ox = (SW - A.world.w * TILE) / 2;
                 double offscreen = -(ox + TILE) / (double)TILE;
                 A.out_of_code = 1;
+                snd_play(SND_GHOST_COMING);
                 A.world.act = -1;
                 A.anim = 0;
                 A.ghost_x = A.world.has_ghost && A.world.ghost > offscreen
@@ -491,11 +560,21 @@ void app_update(void)
                 return;
             }
             world_step(&A.world, act);
+            step_sound();
             A.hot_line = A.runner.cur;
             A.anim = 1;
         }
     } else if (A.state == S_DONE) {
         A.done_anim++;
+        if (A.world.status == ST_WIN) { /* each star rings higher */
+            int i = (A.done_anim - STAR_FIRST) / STAR_STEP;
+            if (A.done_anim >= STAR_FIRST && i < A.won_stars &&
+                (A.done_anim - STAR_FIRST) % STAR_STEP == 0) {
+                snd_play(SND_STAR_1 + i);
+                if (i == 2)
+                    snd_play(SND_STAR_SPARKS);
+            }
+        }
     }
 }
 
@@ -775,9 +854,6 @@ static void draw_star(const char *const *rows, int cx, int cy, int scale,
                 gfx_rect(cx - w * scale / 2 + x * scale,
                          cy - h * scale / 2 + y * scale, scale, scale, c);
 }
-
-#define STAR_FIRST 14 /* frames after the win before the first star */
-#define STAR_STEP 13  /* frames between stars */
 
 /* After a win the code panel makes way for the three stars. They count
  * up one by one and the last one earned throws sparks. */
@@ -1284,7 +1360,9 @@ static void draw_title(void)
         draw_star(star_small, SW / 2 + (i - 1) * 10, 126, 1,
                   i < A.stars[A.pick] ? C_YELLOW : RGB(64, 66, 98));
     gfx_text_center(SW / 2, 137, "ENTER: PLAY", C_GREEN, 1);
-    gfx_text(4, 157, "LEFT, RIGHT: PICK A LEVEL   ESC: QUIT", C_DIM, 1);
+    gfx_text(4, 157, snd_muted() ? "LEFT, RIGHT: LEVEL  M: SOUND OFF  ESC: QUIT"
+                                 : "LEFT, RIGHT: LEVEL  M: SOUND ON  ESC: QUIT",
+             C_DIM, 1);
     snprintf(buf, sizeof buf, "%d/%d", total, g_level_count * 3);
     x = SW - 4 - gfx_textw(buf, 1);
     gfx_text(x, 157, buf, C_YELLOW, 1);
@@ -1412,6 +1490,7 @@ void app_init(int test_screen)
     load_progress();
     A.pick = A.unlocked;
     A.state = test_screen ? S_TEST : S_TITLE;
+    snd_init();
 }
 
 int app_running(void) { return A.running; }
