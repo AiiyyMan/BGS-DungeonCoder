@@ -67,7 +67,7 @@ within a few seconds). Start it from there: the launcher then stops drawing
 and gives the game the whole screen. Press `Esc` on the title screen to go
 back to the launcher; holding `Esc` for a few seconds force-closes the game.
 
-You can also run `sudo ./dungeoncoder` from the launcher's CLI app, but the
+You can also run `./dungeoncoder` from the launcher's CLI app, but the
 launcher keeps drawing while its terminal is open, so its clock, Wi-Fi and
 battery icons flash over the top right corner of the game.
 
@@ -78,7 +78,7 @@ Settings (environment variables):
 - `DUNGEONCODER_UNLOCK_ALL=1` — open every level
 - `DUNGEONCODER_SAVE` — progress file (default `~/.dungeoncoder_save`)
 
-If the colours look wrong, run `sudo ./dungeoncoder --test`: it shows colour bars
+If the colours look wrong, run `./dungeoncoder --test`: it shows colour bars
 and the pixel format the screen reports.
 
 ## Installing from the Test Store
